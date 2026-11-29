@@ -55,7 +55,7 @@
   }
   const textoFaixa = (f) => (contrasteCor(f.cor, "#0b0b0b") >= contrasteCor(f.cor, "#ffffff") ? "#0b0b0b" : "#ffffff");
 
-  // ------------------------------------------------------------------ DOM
+  // ------------------------------------------------------------- DOM
   function el(tag, attrs = {}, ...filhos) {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
