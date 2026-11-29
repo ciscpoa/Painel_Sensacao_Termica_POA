@@ -144,14 +144,14 @@ def coletar_estacoes_helper(uv_clear: float | None = None, timeout: int = 25) ->
         if None not in (ta, ur, vento, uv) and dt_obs is not None:
             if -50.0 <= ta <= 60.0 and 0.0 <= ur <= 100.0 and 0.0 <= vento <= 75.0 and uv >= 0.0:
                 idx_t = pd.DatetimeIndex([pd.Timestamp(dt_obs)])
-                zen = float(indices.zenite_solar(idx_t, lat, lon)[0])
+                zen = float(np.asarray(indices.zenite_solar(idx_t, lat, lon)).reshape(-1)[0])
                 ghi = _estimar_ghi_de_uv(uv, uv_clear, zen)
                 dni, dhi, dir_h = _decompor_erbs(ghi, zen, dt_obs.timetuple().tm_yday)
-                tmrt_val = float(indices.tmrt_era5(ta, dni, dhi, dir_h, zen, ur=ur)[0])
+                tmrt_val = float(np.asarray(indices.tmrt_era5(ta, dni, dhi, dir_h, zen, ur=ur)).reshape(-1)[0])
                 v_10 = vento
                 if ALTURA_ANEMOMETRO_M != 10.0 and ALTURA_ANEMOMETRO_M > RUGOSIDADE_Z0_M:
                     v_10 *= math.log(10.0 / RUGOSIDADE_Z0_M) / math.log(ALTURA_ANEMOMETRO_M / RUGOSIDADE_Z0_M)
-                utci_val = float(indices.utci(ta, tmrt_val, v_10, ur)[0])
+                utci_val = float(np.asarray(indices.utci(ta, tmrt_val, v_10, ur)).reshape(-1)[0])
                 status = "Calculado (UV Helper + Erbs + Tmrt + UTCI)"
             else:
                 status = "Leitura fora da faixa física"
