@@ -377,7 +377,7 @@
   trocar($("sensacao"),
     el("h2", { class: "rotulo" },
       modoEst ? `Sensação térmica · ${est.estacao}` : (ehAtual ? "Sensação térmica atual" : "Sensação térmica máxima"),
-      el("small", {}, modoEst ? "leitura da estação selecionada no mapa" : (ehAtual ? "consenso ECMWF/IFS + NOAA/GFS" : "pico previsto para o dia selecionado"))),
+      el("small", {}, modoEst ? "leitura da estação selecionada no mapa" : (ehAtual ? "" : "pico previsto para o dia selecionado"))),
     modoEst ? el("div", { class: "banner-estacao" },
       el("span", {}, "Estação: ", el("strong", {}, est.estacao), ` (${est.faixa || "—"})`),
       el("button", { class: "btn-voltar", type: "button", onclick: () => { estacaoSelecionada = null; renderSensacao(); } }, "Voltar para média da cidade")) : null,
@@ -393,7 +393,7 @@
       el("div", {}, el("span", {}, "Chuva acum."), el("strong", {}, est.chuva_mm == null ? "—" : `${f1(est.chuva_mm)} mm`)),
     ) : (ehAtual ? el("p", { class: "maximo" }, `Máxima prevista hoje: ${grau(d.sensacao.max)} às ${d.sensacao.h_max}`) : null),
     valor != null ? regua(valor, modoEst || ehAtual) : null,
-    el("div", { class: "rotulo-grupo" }, "Horas e períodos por faixa de estresse térmico (previsão da cidade)"),
+    el("div", { class: "rotulo-grupo" }, "Horas e períodos por faixa de estresse térmico"),
     el("div", { class: "horas", "aria-label": "Horas e períodos em cada faixa de estresse térmico" }, ...grupos.map(({ f, periodos }) => {
       const total = periodos.reduce((n, g) => n + g.fim - g.inicio + 1, 0), periodo = textoPeriodos(periodos);
       const rotulo = f.nome === "Sem estresse térmico" ? "Sem estresse térmico" : `Estresse térmico ${f.rotulo.replace(/^estresse\s+/, "")}`;
