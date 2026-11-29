@@ -128,11 +128,17 @@ def _quebrar_linhas(draw: ImageDraw.ImageDraw, texto: str,
     return linhas[:max_linhas]
 
 
-def gerar_imagem_compartilhar(dia_hoje: dict, horario: dict, agora: datetime) -> None:
-    """Gera docs/img/compartilhar.png (1200x630) com o alerta de Hoje (saida_dias[0])."""
+def gerar_imagem_compartilhar(
+    dia: dict,
+    horario: dict,
+    agora: datetime,
+    destino: Path | None = None,
+    eh_hoje: bool = True,
+) -> None:
+    """Gera imagem PNG (1200x630) com o alerta de um dia específico."""
     LARGURA, ALTURA = 1200, 630
-    bg = dia_hoje["cor_bg"]
-    fg = dia_hoje["cor_fg"]
+    bg = dia["cor_bg"]
+    fg = dia["cor_fg"]
 
     img = Image.new("RGBA", (LARGURA, ALTURA), bg)
     draw = ImageDraw.Draw(img)
@@ -147,12 +153,13 @@ def gerar_imagem_compartilhar(dia_hoje: dict, horario: dict, agora: datetime) ->
     f_rodape = _carregar_fonte(18, negrito=False)
 
     # Cabeçalho
-    data_br = datetime.fromisoformat(dia_hoje["data"]).strftime("%d/%m/%Y")
+    data_br = datetime.fromisoformat(dia["data"]).strftime("%d/%m/%Y")
+    rotulo_dia = "Hoje" if eh_hoje else dia["dia_semana"]
     draw.text((60, 34), "PAINEL DE CALOR DE PORTO ALEGRE", fill=fg, font=f_cab)
-    draw.text((1140, 34), f"Hoje, {data_br}", fill=fg, font=f_data, anchor="ra")
+    draw.text((1140, 34), f"{rotulo_dia}, {data_br}", fill=fg, font=f_data, anchor="ra")
 
     # Selo CALOR NÍVEL X
-    selo_txt = f"CALOR NÍVEL {dia_hoje['nivel']}"
+    selo_txt = f"CALOR NÍVEL {dia['nivel']}"
     larg_selo = draw.textlength(selo_txt, font=f_selo) + 96
     x0_selo = (LARGURA - larg_selo) / 2
     draw.rounded_rectangle([x0_selo, 76, x0_selo + larg_selo, 174], radius=49, fill=fg)
@@ -160,32 +167,35 @@ def gerar_imagem_compartilhar(dia_hoje: dict, horario: dict, agora: datetime) ->
 
     # Motivo centralizado
     y = 194
-    for linha in _quebrar_linhas(draw, dia_hoje["motivo"], f_motivo, 1080, max_linhas=2):
+    for linha in _quebrar_linhas(draw, dia["motivo"], f_motivo, 1080, max_linhas=2):
         draw.text((600, y), linha, fill=fg, font=f_motivo, anchor="ma")
         y += 34
 
-    # Sensação térmica atual (última hora fechada <= agora)
-    agora_str = agora.strftime("%Y-%m-%dT%H:%M")
+    # Sensação térmica atual (apenas para Hoje) ou previsão do dia
     utci_atual = hora_atual = None
-    for t_str, val in zip(horario["tempo"], horario["sensacao"]):
-        if t_str.startswith(dia_hoje["data"]) and t_str <= agora_str and val is not None:
-            utci_atual, hora_atual = float(val), t_str[11:16]
+    if eh_hoje:
+        agora_str = agora.strftime("%Y-%m-%dT%H:%M")
+        for t_str, val in zip(horario["tempo"], horario["sensacao"]):
+            if t_str.startswith(dia["data"]) and t_str <= agora_str and val is not None:
+                utci_atual, hora_atual = float(val), t_str[11:16]
 
     janela = (
-        f"{dia_hoje['janela_ini']}h às {dia_hoje['janela_fim']}h"
-        if dia_hoje.get("janela_ini") is not None
+        f"{dia['janela_ini']}h às {dia['janela_fim']}h"
+        if dia.get("janela_ini") is not None
         else "sem janela crítica ativa"
     )
-    utci_max = dia_hoje["sensacao"].get("max")
-    h_max = dia_hoje["sensacao"].get("h_max") or "—"
+    utci_max = dia["sensacao"].get("max")
+    h_max = dia["sensacao"].get("h_max") or "—"
     max_str = f"{round(utci_max)} °C" if utci_max is not None else "—"
 
-    sens_txt = (
-        f"Sensação térmica ({hora_atual}): {round(utci_atual)} °C"
-        if utci_atual is not None
-        else f"Sensação térmica máxima: {max_str}"
-    )
-    uv_raw = (dia_hoje.get("uv") or {}).get("max")
+    if utci_atual is not None:
+        sens_txt = f"Sensação térmica ({hora_atual}): {round(utci_atual)} °C"
+    elif eh_hoje:
+        sens_txt = f"Sensação térmica máxima: {max_str}"
+    else:
+        sens_txt = f"Sensação térmica: previsão para {dia['dia_semana'].lower()}"
+
+    uv_raw = (dia.get("uv") or {}).get("max")
     uv_int = protocolo.apresentar_indice_uv(uv_raw)
     uv_niv = protocolo.nivel_indice_uv(uv_raw)
     uv_txt = (
@@ -216,10 +226,10 @@ def gerar_imagem_compartilhar(dia_hoje: dict, horario: dict, agora: datetime) ->
 
     # Recomendações
     y = quadro_topo + altura_quadro + 18
-    titulo_rec = "O que fazer" if dia_hoje["nivel"] > 1 else "Recomendações"
+    titulo_rec = "O que fazer" if dia["nivel"] > 1 else "Recomendações"
     draw.text((60, y), titulo_rec, fill=fg, font=f_sec)
     y += 30
-    for rec in dia_hoje.get("publico", [])[:2]:
+    for rec in dia.get("publico", [])[:2]:
         for j, linha in enumerate(_quebrar_linhas(draw, f"• {rec}", f_item, 1080, max_linhas=2)):
             txt = linha if j == 0 else f"  {linha}"
             draw.text((60, y), txt, fill=fg, font=f_item)
@@ -234,10 +244,64 @@ def gerar_imagem_compartilhar(dia_hoje: dict, horario: dict, agora: datetime) ->
         anchor="rs",
     )
 
-    destino = AQUI / "docs" / "img" / "compartilhar.png"
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    img.convert("RGB").save(destino, format="PNG", optimize=True)
-    print(f"Imagem de compartilhamento salva em: {destino}")
+    caminho = destino or (AQUI / "docs" / "img" / "compartilhar.png")
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    img.convert("RGB").save(caminho, format="PNG", optimize=True)
+
+
+def gerar_paginas_alerta(dias: list[dict], horario: dict, agora: datetime, versao: str) -> None:
+    """Gera PNG + HTML Open Graph individual para cada um dos 5 dias e limpa dias antigos."""
+    base_url = "https://ciscpoa.github.io/Painel_Sensacao_Termica_POA"
+    dir_img = AQUI / "docs" / "img"
+    dir_alerta = AQUI / "docs" / "alerta"
+    dir_img.mkdir(parents=True, exist_ok=True)
+    dir_alerta.mkdir(parents=True, exist_ok=True)
+
+    for antigo in dir_img.glob("alerta-*.png"):
+        antigo.unlink(missing_ok=True)
+    for antigo in dir_alerta.glob("*.html"):
+        antigo.unlink(missing_ok=True)
+
+    for i, dia in enumerate(dias):
+        data_iso = dia["data"]
+        data_br = datetime.fromisoformat(data_iso).strftime("%d/%m/%Y")
+        eh_hoje = i == 0
+        rotulo = "Hoje" if eh_hoje else dia["dia_semana"]
+
+        img_nome = f"alerta-{data_iso}.png"
+        gerar_imagem_compartilhar(dia, horario, agora, destino=dir_img / img_nome, eh_hoje=eh_hoje)
+        if eh_hoje:
+            gerar_imagem_compartilhar(dia, horario, agora, destino=dir_img / "compartilhar.png", eh_hoje=True)
+
+        titulo = f"Calor Nível {dia['nivel']} — {rotulo}, {data_br} | Painel de Calor de Porto Alegre"
+        desc = f"{dia['motivo']} Máxima prevista: {round(dia['sensacao']['max'])} °C."
+        url_pagina = f"{base_url}/alerta/{data_iso}.html"
+        url_img = f"{base_url}/img/{img_nome}?v={versao}"
+        url_destino = f"{base_url}/?dia={data_iso}"
+
+        html_dia = f"""<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>{titulo}</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="{titulo}">
+<meta property="og:description" content="{desc}">
+<meta property="og:url" content="{url_pagina}">
+<meta property="og:image" content="{url_img}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="refresh" content="0;url={url_destino}">
+</head>
+<body>
+<script>location.replace({json.dumps(url_destino)});</script>
+<p>Redirecionando para <a href="{url_destino}">{titulo}</a>...</p>
+</body>
+</html>
+"""
+        (dir_alerta / f"{data_iso}.html").write_text(html_dia, encoding="utf-8")
+    print(f"Geradas {len(dias)} imagens e páginas Open Graph em docs/alerta/.")
 
 
 def carimbar_versao(versao: str) -> None:
@@ -397,11 +461,15 @@ def main() -> None:
     (SAIDA / "previsao.json").write_text(texto, encoding="utf-8")
     (SAIDA / "previsao.js").write_text(f"window.PREVISAO={texto};\n", encoding="utf-8")
 
+    versao = agora.strftime("%Y%m%d%H%M")
     if dados["dias"]:
         try:
-            gerar_imagem_compartilhar(dados["dias"][0], dados["horario"], agora)
+            gerar_paginas_alerta(dados["dias"], dados["horario"], agora, versao)
         except Exception as erro:
-            print(f"Aviso: falha ao gerar imagem de compartilhamento ({erro})", file=sys.stderr)
+            print(f"Aviso: falha ao gerar imagens de compartilhamento ({erro})", file=sys.stderr)
+
+    if os.environ.get("GITHUB_ACTIONS") or "--carimbar" in sys.argv:
+        carimbar_versao(versao)
 
     if os.environ.get("GITHUB_ACTIONS") or "--carimbar" in sys.argv:
         carimbar_versao(agora.strftime("%Y%m%d%H%M"))
