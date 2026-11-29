@@ -137,6 +137,7 @@
   const diaQuery = new URLSearchParams(location.search).get("dia");
   const idxQuery = diaQuery ? DIAS.findIndex((d) => d.data === diaQuery) : -1;
   let selecionado = idxQuery >= 0 ? idxQuery : Math.max(0, DIAS.findIndex((d) => d.data === AGORA.data));
+  let estacaoSelecionada = null;
   const H = P.horario;
   const T = H.tempo.map(dataDe);
   const UMA_HORA = 3600000;
@@ -364,59 +365,46 @@
   const listaPeriodos = (grupos) => el("ul", { class: "lista-periodos" }, ...grupos.map((g) => el("li", {}, textoPeriodo(g))));
 
   function renderSensacao() {
-    const d = DIAS[selecionado], atual = sensacaoAgora(d), ehAtual = atual !== null;
-    const valor = ehAtual ? atual.valor : d.sensacao.max;
-    const hora = ehAtual ? atual.hora : d.sensacao.h_max;
-    const grupos = FAIXAS.map((f) => ({ f, periodos: segmentosFaixa(d, f) })).filter((g) => g.periodos.length)
-      .sort((a, b) => a.f.de - b.f.de);
-    trocar($("sensacao"),
-      el("h2", { class: "rotulo" }, ehAtual ? "Sensação térmica atual" : "Sensação térmica máxima",
-        el("small", {}, ehAtual ? "" : "pico previsto para o dia selecionado")),
-      el("div", { class: "valor" },
-        el("strong", {}, grau(valor)),
-        el("span", { class: "hora" }, `às ${hora}`)),
-      ehAtual ? el("p", { class: "maximo" }, `Máxima prevista hoje: ${grau(d.sensacao.max)} às ${d.sensacao.h_max}`) : null,
-      regua(valor, ehAtual),
-      el("div", { class: "rotulo-grupo" }, "Horas e períodos por faixa de estresse térmico"),
-      el("div", { class: "horas", "aria-label": "Horas e períodos em cada faixa de estresse térmico" }, ...grupos.map(({ f, periodos }) => {
-        const total = periodos.reduce((n, g) => n + g.fim - g.inicio + 1, 0), periodo = textoPeriodos(periodos);
-        const rotulo = f.nome === "Sem estresse térmico"
-          ? "Sem estresse térmico"
-          : `Estresse térmico ${f.rotulo.replace(/^estresse\s+/, "")}`;
-        return el("div", { class: "faixa-horas", style: `background:${f.cor};color:${textoFaixa(f)}`, title: `${total} h · ${f.rotulo} · ${periodo}` },
-          el("div", { class: "resumo-faixa" }, el("b", {}, `${total} h`), el("span", { class: "texto-resumo" }, " do dia")),
-          listaPeriodos(periodos),
-          el("span", { class: "rotulo-estresse" }, rotulo));
-      })),
-      el("p", { class: "explica" }, "A sensação térmica é calculada a partir da junção da temperatura do ar, radiação solar, umidade e vento. Os níveis de alerta também consideram a duração do calor e o acúmulo entre dias."),
-    );
-  }
+  const d = DIAS[selecionado], est = estacaoSelecionada;
+  const atual = sensacaoAgora(d), ehAtual = atual !== null;
+  const modoEst = est != null;
 
-  function renderTempo() {
-    const d = DIAS[selecionado], p = d.poaclima;
-    const setas = { N: "↓", NE: "↙", L: "←", E: "←", SE: "↖", S: "↑", SO: "↗", SW: "↗", O: "→", W: "→", NO: "↘", NW: "↘" };
-    const dir = p?.vento_dir ? String(p.vento_dir).toUpperCase() : null;
-    const seta = dir && setas[dir] ? ` ${setas[dir]}` : "";
+  const valor = modoEst ? est.utci_c : (ehAtual ? atual.valor : d.sensacao.max);
+  const hora = modoEst ? (est.observed_at_local || "leitura atual") : (ehAtual ? `às ${atual.hora}` : `às ${d.sensacao.h_max}`);
+  const grupos = FAIXAS.map((f) => ({ f, periodos: segmentosFaixa(d, f) })).filter((g) => g.periodos.length)
+    .sort((a, b) => a.f.de - b.f.de);
 
-    trocar($("tempo-dia"),
-      el("h2", { class: "rotulo" }, "Previsão do Tempo"),
-      el("div", { class: "linha1" },
-        icone(d.icone, 70),
-        el("div", {},
-          el("div", { class: "cond" }, d.condicao),
-          el("div", { class: "estab" }, d.tempo),
-        ),
-      ),
-      el("div", { class: "numeros" },
-        el("div", {}, el("span", {}, "Temperatura máxima"), el("strong", {}, grau(d.temp?.max))),
-        el("div", {}, el("span", {}, "Temperatura mínima"), el("strong", {}, grau(d.temp?.min))),
-        el("div", {}, el("span", {}, "Chuva prevista"), el("strong", {}, p?.chuva_mm == null ? "—" : `${f1(p.chuva_mm)} mm`)),
-        el("div", {}, el("span", {}, "Umidade máxima / mínima"), el("strong", {}, p?.umidade_max_pct == null || p?.umidade_min_pct == null ? "—" : `${f0(p.umidade_max_pct)}% / ${f0(p.umidade_min_pct)}%`)),
-        el("div", {}, el("span", {}, "Velocidade do vento"), el("strong", {}, p?.vento_kmh == null ? "—" : `${f0(p.vento_kmh)} km/h`)),
-        el("div", {}, el("span", {}, "Direção do vento"), el("strong", {}, dir ? `${dir}${seta}` : "—")),
-      ),
-    );
-  }
+  trocar($("sensacao"),
+    el("h2", { class: "rotulo" },
+      modoEst ? `Sensação térmica · ${est.estacao}` : (ehAtual ? "Sensação térmica atual" : "Sensação térmica máxima"),
+      el("small", {}, modoEst ? "leitura da estação selecionada no mapa" : (ehAtual ? "consenso ECMWF/IFS + NOAA/GFS" : "pico previsto para o dia selecionado"))),
+    modoEst ? el("div", { class: "banner-estacao" },
+      el("span", {}, "Estação: ", el("strong", {}, est.estacao), ` (${est.faixa || "—"})`),
+      el("button", { class: "btn-voltar", type: "button", onclick: () => { estacaoSelecionada = null; renderSensacao(); } }, "Voltar para média da cidade")) : null,
+    el("div", { class: "valor" },
+      el("strong", {}, grau(valor)),
+      el("span", { class: "hora" }, hora)),
+    modoEst ? el("div", { class: "grade-estacao" },
+      el("div", {}, el("span", {}, "Temp. do ar"), el("strong", {}, est.ta_c == null ? "—" : `${f1(est.ta_c)} °C`)),
+      el("div", {}, el("span", {}, "Umidade"), el("strong", {}, est.ur_pct == null ? "—" : `${f0(est.ur_pct)}%`)),
+      el("div", {}, el("span", {}, "Vento"), el("strong", {}, est.vento_ms == null ? "—" : `${f1(est.vento_ms)} m/s`)),
+      el("div", {}, el("span", {}, "Tmrt est."), el("strong", {}, est.tmrt_c == null ? "—" : `${f1(est.tmrt_c)} °C`)),
+      el("div", {}, el("span", {}, "UV / GHI est."), el("strong", {}, est.uv == null ? "—" : `${f1(est.uv)} / ${est.ghi_wm2 ?? "—"} W/m²`)),
+      el("div", {}, el("span", {}, "Chuva acum."), el("strong", {}, est.chuva_mm == null ? "—" : `${f1(est.chuva_mm)} mm`)),
+    ) : (ehAtual ? el("p", { class: "maximo" }, `Máxima prevista hoje: ${grau(d.sensacao.max)} às ${d.sensacao.h_max}`) : null),
+    valor != null ? regua(valor, modoEst || ehAtual) : null,
+    el("div", { class: "rotulo-grupo" }, "Horas e períodos por faixa de estresse térmico (previsão da cidade)"),
+    el("div", { class: "horas", "aria-label": "Horas e períodos em cada faixa de estresse térmico" }, ...grupos.map(({ f, periodos }) => {
+      const total = periodos.reduce((n, g) => n + g.fim - g.inicio + 1, 0), periodo = textoPeriodos(periodos);
+      const rotulo = f.nome === "Sem estresse térmico" ? "Sem estresse térmico" : `Estresse térmico ${f.rotulo.replace(/^estresse\s+/, "")}`;
+      return el("div", { class: "faixa-horas", style: `background:${f.cor};color:${textoFaixa(f)}`, title: `${total} h · ${f.rotulo} · ${periodo}` },
+        el("div", { class: "resumo-faixa" }, el("b", {}, `${total} h`), el("span", { class: "texto-resumo" }, " do dia")),
+        listaPeriodos(periodos),
+        el("span", { class: "rotulo-estresse" }, rotulo));
+    })),
+    el("p", { class: "explica" }, "A sensação térmica é calculada a partir da temperatura do ar, radiação solar, umidade e vento. Os alertas consideram também a duração do calor e o acúmulo entre dias."),
+  );
+}
 
   const INMET_CORES = {
     Amarelo: { bg: "#fef08a", fg: "#713f12", borda: "#eab308", rotulo: "Perigo potencial" },
@@ -520,7 +508,7 @@
       return el("button", {
         class: "dia", type: "button", "aria-pressed": String(i === selecionado),
         "aria-label": `${rotuloDia(d)} ${ddmm(d.data)}: Calor Nível ${d.nivel}; sensação térmica até ${f0(d.sensacao.max)} °C`,
-        onclick: () => { selecionado = i; renderTudo(); },
+        onclick: () => { estacaoSelecionada = null; selecionado = i; renderTudo(); },
       },
         el("div", { class: "cab" }, el("b", {}, rotuloDia(d)), el("span", {}, ddmm(d.data))),
         el("span", { class: "chip", style: `background:${d.cor_bg};color:${d.cor_fg}` }, `Calor Nível ${d.nivel}`),
@@ -850,12 +838,81 @@
     rotularTema();
   });
 
-  function renderTudo() { renderAlerta(); renderSensacao(); renderTempo(); renderUV(); renderDias(); desenharGraficos(); }
+  function renderTudo() { renderAlerta(); renderSensacao(); renderUV(); renderDias(); desenharGraficos(); }
   let espera, larguraAnterior = document.querySelector("main").clientWidth;
   new ResizeObserver(() => {
     const w = document.querySelector("main").clientWidth;
     if (w === larguraAnterior) return;
     larguraAnterior = w; clearTimeout(espera); espera = setTimeout(desenharGraficos, 150);
   }).observe(document.querySelector("main"));
-  renderNiveis(); renderTecnico(); renderTudo();
+  function iniciarMapa() {
+  if (typeof maplibregl === "undefined" || !$("mapa-utci")) return;
+  const estacoesFC = P.estacoes || { type: "FeatureCollection", features: [] };
+  const territoriosFC = P.territorios || null;
+  const RMPA = [[-52.22, -30.69], [-50.31, -29.42]];
+  const SAT = {
+    version: 8,
+    sources: { esri: { type: "raster", tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], tileSize: 256 } },
+    layers: [{ id: "esri-layer", type: "raster", source: "esri" }],
+  };
+  const map = new maplibregl.Map({
+    container: "mapa-utci",
+    style: "https://tiles.openfreemap.org/styles/liberty",
+    center: [-51.18, -30.05], zoom: 10.5, maxBounds: RMPA, maxPitch: 0,
+  });
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
+
+  function instalarCamadas() {
+    if (territoriosFC && territoriosFC.features?.length && !map.getSource("territories")) {
+      map.addSource("territories", { type: "geojson", data: territoriosFC });
+      const firstSym = (map.getStyle().layers || []).find((l) => l.type === "symbol");
+      const before = firstSym ? firstSym.id : undefined;
+      map.addLayer({ id: "territories-fill", type: "fill", source: "territories",
+        paint: { "fill-color": ["coalesce", ["get", "utci_cor"], "#94a3b8"], "fill-opacity": 0.34 } }, before);
+      map.addLayer({ id: "territories-line", type: "line", source: "territories",
+        paint: { "line-color": "#00d9ff", "line-width": 1.6 } }, before);
+    }
+    if (!map.getSource("stations")) map.addSource("stations", { type: "geojson", data: estacoesFC });
+    if (!map.getLayer("stations-circles")) {
+      map.addLayer({
+        id: "stations-circles", type: "circle", source: "stations",
+        paint: { "circle-radius": 15, "circle-color": ["coalesce", ["get", "cor"], "#94a3b8"],
+          "circle-stroke-color": "#172033", "circle-stroke-width": 2, "circle-opacity": 0.96 },
+      });
+    }
+    if (!map.getLayer("stations-labels")) {
+      map.addLayer({
+        id: "stations-labels", type: "symbol", source: "stations",
+        layout: { "text-field": ["case", ["==", ["get", "utci_c"], null], "—", ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°"]],
+          "text-size": 11.5, "text-allow-overlap": true },
+        paint: { "text-color": ["coalesce", ["get", "fg"], "#111"], "text-halo-color": "rgba(255,255,255,0.7)", "text-halo-width": 0.8 },
+      });
+    }
+    const vis = $("toggle-territories")?.checked ? "visible" : "none";
+    ["territories-fill", "territories-line"].forEach((id) => { if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis); });
+  }
+
+  map.on("style.load", instalarCamadas);
+  map.on("load", () => {
+    instalarCamadas();
+    if (territoriosFC?.bbox) map.fitBounds([[territoriosFC.bbox[0], territoriosFC.bbox[1]], [territoriosFC.bbox[2], territoriosFC.bbox[3]]], { padding: 20, duration: 0 });
+  });
+  map.on("click", "stations-circles", (ev) => {
+    const p = ev.features?.[0]?.properties;
+    if (!p) return;
+    estacaoSelecionada = p;
+    renderSensacao();
+    new maplibregl.Popup({ maxWidth: "260px" })
+      .setLngLat(ev.features[0].geometry.coordinates)
+      .setHTML(`<b>${p.estacao}</b><br>UTCI: <b>${p.utci_c ?? "—"} °C</b> (${p.faixa})<br>Ta: ${p.ta_c ?? "—"} °C · UR: ${p.ur_pct ?? "—"}%`)
+      .addTo(map);
+  });
+  map.on("mouseenter", "stations-circles", () => { map.getCanvas().style.cursor = "pointer"; });
+  map.on("mouseleave", "stations-circles", () => { map.getCanvas().style.cursor = ""; });
+  $("mapa-basemap")?.addEventListener("change", (e) => {
+    map.setStyle(e.target.value === "satellite" ? SAT : "https://tiles.openfreemap.org/styles/liberty");
+  });
+  $("toggle-territories")?.addEventListener("change", instalarCamadas);
+}
+  renderNiveis(); renderTecnico(); renderTudo(); iniciarMapa();
 })();
