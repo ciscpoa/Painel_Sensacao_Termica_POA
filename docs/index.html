@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
+<link href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css" rel="stylesheet">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Painel de Calor de Porto Alegre</title>
@@ -191,11 +192,37 @@ main { flex: 1; padding: clamp(24px, 2.6vw, 38px) 0 clamp(44px, 4vw, 64px); }
 .ponto-faixa { width: 8px; height: 8px; flex: none; display: inline-block; border-radius: 2px; }
 .sensacao .explica { font-size: 13px; color: var(--tinta2); margin: 12px 0 0; }
 
-.tempo-dia { order: 4; text-align: center; }
-.tempo-dia .linha1 { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; margin: 10px 0 16px; text-align: center; }
-.tempo-dia .cond { font-family: var(--f-titulo); font-size: 20px; font-weight: 650; line-height: 1.25; text-align: center; }
-.tempo-dia .estab { font-size: 13px; color: var(--tinta2); text-align: center; }
-.tempo-dia .numeros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; text-align: center; }
+.mapa-card { order: 3; display: flex; flex-direction: column; gap: 10px; }
+.mapa-cab { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.mapa-controles { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--tinta2); }
+.mapa-controles select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--borda); background: var(--plano); color: var(--tinta); font: inherit; }
+.mapa-box { flex: 1; min-height: 460px; border-radius: 14px; overflow: hidden; border: 1px solid var(--borda); }
+.sensacao .banner-estacao { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 8px 12px; border-radius: 10px; background: var(--selecao); border: 1px solid var(--marca); font-size: 13px; }
+.sensacao .btn-voltar { border: 1px solid var(--marca); background: var(--superficie); color: var(--tinta); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 650; cursor: pointer; }
+.sensacao .grade-estacao { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; padding: 10px; border-radius: 12px; background: var(--lavagem); font-size: 12.5px; }
+.sensacao .grade-estacao span { display: block; color: var(--tinta2); font-size: 11px; }
+.sensacao .grade-estacao strong { font-size: 15px; }
+
+@media (min-width: 960px) {
+  .hoje { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: stretch; }
+  .hoje .alerta { grid-column: 1 / -1; grid-row: 1; }
+  .hoje .sensacao { grid-column: 1; grid-row: 2; }
+  .hoje .uv { grid-column: 1; grid-row: 3; }
+  .hoje .mapa-card { grid-column: 2; grid-row: 2 / 4; }
+}
+@media (min-width: 1280px) {
+  .hoje .alerta { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.8fr); align-items: center; gap: 12px 28px; }
+  .alerta .nivel-nome { grid-column: 1; grid-row: 1 / 3; }
+  .alerta .nivel .num { min-height: 92px; padding: 16px 32px; font-size: 48.3px; font-weight: 800; }
+  .alerta .nome { font-size: clamp(54px, 3.5vw + 26px, 74px); font-weight: 780; line-height: 1.05; text-align: center; }
+  .alerta .motivo { grid-column: 1; grid-row: 3; font-size: clamp(18px, 1.1vw + 15px, 23px); font-weight: 700; line-height: 1.35; text-align: center; justify-self: center; }
+  .alerta .janela { grid-column: 1; grid-row: 4; display: inline-flex; align-items: center; justify-self: center; border: 0; border-radius: 10px; background: rgba(255,255,255,.45); padding: 9px 14px; font-size: 18px; font-weight: 750; line-height: 1.3; }
+  .alerta h3 { grid-column: 2; grid-row: 1; margin-top: 0; font-size: 18px; }
+  .alerta ul { grid-column: 2; grid-row: 2 / 4; font-size: 16px; }
+  .alerta .rodape-alerta { display: contents; }
+  .alerta .compartilhar-grupo { grid-column: 2; grid-row: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  .alerta .quando { grid-column: 1; grid-row: 5; justify-self: center; margin-left: 0; font-size: 14px; text-align: center; }
+}
 .numeros > div { padding: 16px 10px; border-top: 1px solid var(--grade); min-width: 0; }
 .numeros > div:nth-child(even) { border-left: 1px solid var(--grade); }
 .numeros > .inteiro { grid-column: 1 / -1; }
@@ -229,30 +256,6 @@ main { flex: 1; padding: clamp(24px, 2.6vw, 38px) 0 clamp(44px, 4vw, 64px); }
 .inmet-detalhe { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; }
 .inmet-vazio { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--lavagem); color: var(--tinta2); font-size: 13px; line-height: 1.45; }
 .inmet-vazio.inmet-ok { border-left: 4px solid #16a34a; }
-@media (min-width: 700px) {
-  .hoje { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hoje .alerta { grid-column: 1 / -1; }
-  .hoje .sensacao { grid-column: 1; grid-row: 2; }
-  .hoje .uv { grid-column: 2; grid-row: 2; }
-  .hoje .tempo-dia { grid-column: 1 / -1; grid-row: 3; }
-}
-@media (min-width: 1280px) {
-  .hoje { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .hoje .alerta { grid-column: 1 / -1; grid-row: 1; display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.8fr); align-items: center; gap: 12px 28px; }
-  .hoje .sensacao { grid-column: 1; grid-row: 2; }
-  .hoje .tempo-dia { grid-column: 2; grid-row: 2; }
-  .hoje .uv { grid-column: 3; grid-row: 2; }
-  .alerta .nivel-nome { grid-column: 1; grid-row: 1 / 3; }
-  .alerta .nivel .num { min-height: 92px; padding: 16px 32px; font-size: 48.3px; font-weight: 800; }
-  .alerta .nome { font-size: clamp(54px, 3.5vw + 26px, 74px); font-weight: 780; line-height: 1.05; text-align: center; }
-  .alerta .motivo { grid-column: 1; grid-row: 3; font-size: clamp(18px, 1.1vw + 15px, 23px); font-weight: 700; line-height: 1.35; text-align: center; justify-self: center; }
-  .alerta .janela { grid-column: 1; grid-row: 4; display: inline-flex; align-items: center; justify-self: center; border: 0; border-radius: 10px; background: rgba(255,255,255,.45); padding: 9px 14px; font-size: 18px; font-weight: 750; line-height: 1.3; }
-  .alerta h3 { grid-column: 2; grid-row: 1; margin-top: 0; font-size: 18px; }
-  .alerta ul { grid-column: 2; grid-row: 2 / 4; font-size: 16px; }
-  .alerta .rodape-alerta { display: contents; }
-  .alerta .compartilhar-grupo { grid-column: 2; grid-row: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-  .alerta .quando { grid-column: 1; grid-row: 5; justify-self: center; margin-left: 0; font-size: 14px; text-align: center; }
-}
 
 /* Faixa de cinco dias: seleção visível e alvos de toque amplos. */
 .dias { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -435,12 +438,24 @@ footer .emergencia { font-size: 16px; }
 <main class="largura" id="conteudo" tabindex="-1">
   <div id="aviso-dados" class="aviso-dados" hidden></div>
 
-  <section class="hoje" id="hoje" aria-live="polite" aria-label="Alerta e condições do dia escolhido">
-    <article class="alerta" id="alerta"></article>
-    <article class="sensacao" id="sensacao"></article>
-    <article class="tempo-dia" id="tempo-dia"></article>
-    <article class="uv" id="uv"></article>
-  </section>
+  <section class="hoje" id="hoje" aria-live="polite" aria-label="Alerta, sensação térmica, mapa e índice UV">
+  <article class="alerta" id="alerta"></article>
+  <article class="sensacao" id="sensacao"></article>
+  <article class="mapa-card" id="mapa-card">
+    <div class="mapa-cab">
+      <h2 class="rotulo">Mapa da sensação térmica (UTCI)<small>Clique em uma estação para ver os dados locais à esquerda</small></h2>
+      <div class="mapa-controles">
+        <select id="mapa-basemap" aria-label="Mapa base">
+          <option value="liberty" selected>Ruas</option>
+          <option value="satellite">Satélite</option>
+        </select>
+        <label><input type="checkbox" id="toggle-territories" checked> Subprefeituras</label>
+      </div>
+    </div>
+    <div id="mapa-utci" class="mapa-box"></div>
+  </article>
+  <article class="uv" id="uv"></article>
+</section>
 
   <section class="secao" id="proximos-dias" aria-labelledby="titulo-dias">
     <div class="cab-secao"><h2 id="titulo-dias">Próximos dias</h2><p>Escolha um dia para atualizar o painel. Previsão do tempo: <a href="https://prefeitura.poa.br/poaclima/" target="_blank" rel="noopener noreferrer">PoaClima/Catavento Meteorologia</a>. Sensação térmica: <a href="https://www.utci.org/" target="_blank" rel="noopener noreferrer">Universal Thermal Climate Index</a>. Nível de calor: <a href="https://prefeitura.poa.br/sms/vigilancia-em-saude/centro-de-informacao-em-saude-e-clima-cisc" target="_blank" rel="noopener noreferrer">CISC Porto Alegre</a>.</p></div>
@@ -531,6 +546,7 @@ footer .emergencia { font-size: 16px; }
 <div id="tooltip" hidden></div>
 <script src="lib/d3.min.js?v=dev"></script>
 <script src="dados/previsao.js?v=dev"></script>
+<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
 <script src="app.js?v=dev"></script>
 </body>
 </html>
