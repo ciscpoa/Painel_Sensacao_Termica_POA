@@ -206,9 +206,8 @@ main { flex: 1; padding: clamp(24px, 2.6vw, 38px) 0 clamp(44px, 4vw, 64px); }
 @media (min-width: 960px) {
   .hoje { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: stretch; }
   .hoje .alerta { grid-column: 1 / -1; grid-row: 1; }
-  .hoje .sensacao { grid-column: 1; grid-row: 2; }
-  .hoje .uv { grid-column: 1; grid-row: 3; }
-  .hoje .mapa-card { grid-column: 2; grid-row: 2 / 4; }
+  .hoje .painel-esq { grid-column: 1; grid-row: 2; }
+  .hoje .mapa-card { grid-column: 2; grid-row: 2; }
 }
 @media (min-width: 1280px) {
   .hoje .alerta { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.8fr); align-items: center; gap: 12px 28px; }
@@ -230,7 +229,8 @@ main { flex: 1; padding: clamp(24px, 2.6vw, 38px) 0 clamp(44px, 4vw, 64px); }
 .numeros strong { display: inline-block; margin-top: 4px; font-size: clamp(21px, 1.3vw + 16px, 30px); font-weight: 680; line-height: 1.15; }
 .numeros small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--tinta2); }
 
-.uv { order: 3; background: var(--uv-fundo); display: flex; flex-direction: column; }
+.painel-esq { order: 2; display: flex; flex-direction: column; gap: 20px; }
+.uv { padding-top: 18px; border-top: 1px solid var(--grade); display: flex; flex-direction: column; flex: 1; }
 .uv .valor-uv { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 14px 0 8px; }
 .uv .valor-uv strong { font-size: clamp(64px, 5vw + 28px, 88px); font-weight: 650; line-height: 0.95; letter-spacing: -0.055em; }
 .uv .valor-uv .hora { color: var(--tinta2); font-size: 13px; }
@@ -438,24 +438,26 @@ footer .emergencia { font-size: 16px; }
 <main class="largura" id="conteudo" tabindex="-1">
   <div id="aviso-dados" class="aviso-dados" hidden></div>
 
-  <section class="hoje" id="hoje" aria-live="polite" aria-label="Alerta, sensação térmica, mapa e índice UV">
-  <article class="alerta" id="alerta"></article>
-  <article class="sensacao" id="sensacao"></article>
-  <article class="mapa-card" id="mapa-card">
-    <div class="mapa-cab">
-      <h2 class="rotulo">Mapa da sensação térmica (UTCI)<small>Clique em uma estação para ver os dados locais à esquerda</small></h2>
-      <div class="mapa-controles">
-        <select id="mapa-basemap" aria-label="Mapa base">
-          <option value="liberty" selected>Ruas</option>
-          <option value="satellite">Satélite</option>
-        </select>
-        <label><input type="checkbox" id="toggle-territories" checked> Subprefeituras</label>
+  <section class="hoje" id="hoje" aria-live="polite" aria-label="Alerta, sensação térmica, índice UV e mapa">
+    <article class="alerta" id="alerta"></article>
+    <article class="painel-esq">
+      <div class="sensacao" id="sensacao"></div>
+      <div class="uv" id="uv"></div>
+    </article>
+    <article class="mapa-card" id="mapa-card">
+      <div class="mapa-cab">
+        <h2 class="rotulo">Mapa da sensação térmica (UTCI)<small>Clique em uma estação para ver os dados locais à esquerda</small></h2>
+        <div class="mapa-controles">
+          <select id="mapa-basemap" aria-label="Mapa base">
+            <option value="liberty" selected>Ruas</option>
+            <option value="satellite">Satélite</option>
+          </select>
+          <label><input type="checkbox" id="toggle-territories" checked> Subprefeituras</label>
+        </div>
       </div>
-    </div>
-    <div id="mapa-utci" class="mapa-box"></div>
-  </article>
-  <article class="uv" id="uv"></article>
-</section>
+      <div id="mapa-utci" class="mapa-box"></div>
+    </article>
+  </section>
 
   <section class="secao" id="proximos-dias" aria-labelledby="titulo-dias">
     <div class="cab-secao"><h2 id="titulo-dias">Próximos dias</h2><p>Escolha um dia para atualizar o painel. Previsão do tempo: <a href="https://prefeitura.poa.br/poaclima/" target="_blank" rel="noopener noreferrer">PoaClima/Catavento Meteorologia</a>. Sensação térmica: <a href="https://www.utci.org/" target="_blank" rel="noopener noreferrer">Universal Thermal Climate Index</a>. Nível de calor: <a href="https://prefeitura.poa.br/sms/vigilancia-em-saude/centro-de-informacao-em-saude-e-clima-cisc" target="_blank" rel="noopener noreferrer">CISC Porto Alegre</a>.</p></div>
