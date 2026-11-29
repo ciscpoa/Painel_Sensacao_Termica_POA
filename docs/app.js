@@ -132,9 +132,11 @@
     if (!ativo) { $(b.dataset.tabela).hidden = false; desenharGraficos(); } else vistaTabela(b.dataset.tabela);
   }));
 
-  // ------------------------------------------------------------------ estado
+  // ------------------------------ estado
   const DIAS = P.dias;
-  let selecionado = Math.max(0, DIAS.findIndex((d) => d.data === AGORA.data));
+  const diaQuery = new URLSearchParams(location.search).get("dia");
+  const idxQuery = diaQuery ? DIAS.findIndex((d) => d.data === diaQuery) : -1;
+  let selecionado = idxQuery >= 0 ? idxQuery : Math.max(0, DIAS.findIndex((d) => d.data === AGORA.data));
   const H = P.horario;
   const T = H.tempo.map(dataDe);
   const UMA_HORA = 3600000;
@@ -180,33 +182,32 @@
   }
 
   // -------------------- compartilhamento no zap ------------------------------
-  const VERSAO_LINK = P.gerado_em.slice(0, 16).replace(/[-:T]/g, "");
-  const URL_PAINEL = `https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/?v=${VERSAO_LINK}`;
+  const VERSAO_LINK = (P.gerado_em || "").slice(0, 16).replace(/[-:T]/g, "");
+  const urlDia = (d) => `https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/alerta/${d.data}.html?v=${VERSAO_LINK}`;
   const textoCompartilhamento = (d) => {
     const atual = sensacaoAgora(d);
     const partes = [`${rotuloDia(d)}, ${ddmmaaaa(d.data)}: Calor Nível ${d.nivel}.`];
-    if (atual) partes.push(`Sensação térmica atual: ${grau(atual.valor)}.`);
+    if (atual) partes.push(`Sensação térmica atual: ${grau(atual.valor)} (${atual.hora}).`);
     partes.push(`Sensação térmica máxima: ${grau(d.sensacao.max)} às ${d.sensacao.h_max}.`);
     partes.push(d.motivo);
-    partes.push(`Acesse o painel: ${URL_PAINEL}`);
+    partes.push(`Acesse o painel: ${urlDia(d)}`);
     return partes.join(" ");
   };
 
-  const abaHoras = $("hora-a-hora");
-  function desenharGraficos() {
-    esconderTip();
-    if (abaHoras && abaHoras.tagName === "DETAILS" && !abaHoras.open) return;
-    graficoCalor();
-    graficoChuva();
-    ["graf-calor", "graf-chuva"].forEach(vistaTabela);
-  }
-  if (abaHoras && abaHoras.tagName === "DETAILS") {
-    abaHoras.addEventListener("toggle", () => {
-      if (abaHoras.open) desenharGraficos();
-    });
-    document.querySelector('a[href="#hora-a-hora"]')?.addEventListener("click", () => {
-      abaHoras.open = true;
-    });
+  function desenharTexto(ctx, texto, x, y, largura, alturaLinha, maxLinhas = 3, centralizar = false) {
+    const posX = centralizar ? x + largura / 2 : x;
+    ctx.textAlign = centralizar ? "center" : "left";
+    let linha = "", linhas = 0;
+    for (const palavra of texto.split(" ")) {
+      const teste = linha ? `${linha} ${palavra}` : palavra;
+      if (ctx.measureText(teste).width > largura && linha) {
+        linhas += 1;
+        if (linhas >= maxLinhas) { ctx.fillText(`${linha}…`, posX, y); return y + alturaLinha; }
+        ctx.fillText(linha, posX, y); y += alturaLinha; linha = palavra;
+      } else { linha = teste; }
+    }
+    if (linha) { ctx.fillText(linha, posX, y); y += alturaLinha; }
+    return y;
   }
 
   function caixa(ctx, x, y, w, h, r = 16) {
@@ -527,7 +528,7 @@
           el("div", {}, el("i", { class: "pt", style: `background:${fx.cor}` }), el("strong", {}, grau(d.sensacao.max)))),
         el("div", { class: "cond" }, icone(d.icone, 28), d.condicao),
         el("div", { class: "info", title: "Previsão diária do PoaClima / Catavento" }, `Temp. ${grau(d.temp.max)} / ${grau(d.temp.min)}`, el("br"),
-          `Chuva ${f1(chuva)} mm`, el("br"), `Vento ${f0(p.vento_kmh)} km/h · ${p.vento_dir}`),
+          `Chuva ${chuva == null ? "—" : `${f1(chuva)} mm`}`, el("br"), `Vento ${f0(p.vento_kmh)} km/h · ${p.vento_dir}`),
         uvMax != null && uvNivel ? el("div", { class: "uv-dia", style: `background:${uvNivel.cor_bg};color:${uvNivel.cor_fg}` }, `UV máx. ${uvMax} · ${uvNivel.nome}`) : null,
         d.noite_quente ? el("span", { class: "marca-noite" }, "Madrugada quente") : null,
       );
@@ -773,7 +774,22 @@
     cruz(svg, x, m, w, h, (i) => ({ titulo: rotuloHora(i), linhas: CHUVA.map((s) => ({ valor: `${f1(s.dados[i])} mm`, rotulo: s.nome, cor: s.cor })) }));
     TABELAS["graf-chuva"] = { colunas: ["Hora", "ECMWF/IFS (mm)", "NOAA/GFS (mm)"], linhas: T.map((_, i) => [rotuloHora(i), f1(H.chuva_ecmwf[i]), f1(H.chuva_gfs[i])]) };
   }
-  function desenharGraficos() { esconderTip(); graficoCalor(); graficoChuva(); ["graf-calor", "graf-chuva"].forEach(vistaTabela); }
+  const abaHoras = $("hora-a-hora");
+  function desenharGraficos() {
+    esconderTip();
+    if (abaHoras && abaHoras.tagName === "DETAILS" && !abaHoras.open) return;
+    graficoCalor();
+    graficoChuva();
+    ["graf-calor", "graf-chuva"].forEach(vistaTabela);
+  }
+  if (abaHoras && abaHoras.tagName === "DETAILS") {
+    abaHoras.addEventListener("toggle", () => {
+      if (abaHoras.open) desenharGraficos();
+    });
+    document.querySelector('a[href="#hora-a-hora"]')?.addEventListener("click", () => {
+      abaHoras.open = true;
+    });
+  }
 
   // ------------------------------------------------------------------ níveis
   function renderNiveis() {
