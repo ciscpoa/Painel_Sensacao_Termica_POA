@@ -53,7 +53,7 @@
     const l1 = lum(a), l2 = lum(b);
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   }
-  const textoFaixa = (f) => (contrasteCor(f.cor, "#0b0b0b") >= contrasteCor(f.cor, "#ffffff") ? "#0b0b0b" : "#ffffff");
+  const textoFaixa = () => "#ffffff";
 
   // ------------------------------------------------------------------ DOM
   function el(tag, attrs = {}, ...filhos) {
