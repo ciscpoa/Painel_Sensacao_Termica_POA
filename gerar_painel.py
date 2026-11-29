@@ -8,6 +8,8 @@ Grava:
   docs/dados/previsao.json    os mesmos dados, para reutilização
   docs/img/compartilhar.png   cartão 1200x630 de Hoje (og:image)
   docs/alerta/*.html          páginas Open Graph individuais por dia
+No GitHub Actions (variável GITHUB_ACTIONS) ou com --carimbar, também carimba a versão nos
+endereços de docs/index.html (?v=AAAAMMDDHHMM), incluindo img/compartilhar.png.
 Uso: python gerar_painel.py
 """
 from __future__ import annotations
@@ -448,7 +450,6 @@ def main() -> None:
         "uv_fonte": "NOAA/GFS, via Open-Meteo", "dias": saida_dias, "dias_anteriores": anteriores,
         "horario": {k: list(v) for k, v in horario.items()},
     })
-    # Anexados APÓS limpar() para preservar as coordenadas geográficas com precisão total
     dados["estacoes"] = estacoes_fc
     dados["territorios"] = territorios_fc
 
