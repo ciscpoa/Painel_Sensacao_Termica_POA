@@ -1,17 +1,13 @@
 """Gera os dados do painel público do Protocolo de Calor de Porto Alegre.
 
 Coleta a previsão diária pública do PoaClima/Catavento, as séries ECMWF/IFS e NOAA/GFS via
-Open-Meteo e os avisos meteorológicos do INMET para Porto Alegre. O PoaClima alimenta os cartões
-de tempo, temperatura, chuva, umidade e vento (com contingência automática pelo consenso Open-Meteo
-caso fique indisponível); o Open-Meteo alimenta a sensação térmica, o IBUTG, o índice UV e todos os
-gatilhos do protocolo (gatilhos diários + persistência + rampa + acúmulo + rescaldo); e o INMET
-alimenta os avisos meteorológicos exibidos abaixo do UV.
+Open-Meteo, os avisos meteorológicos do INMET e as leituras das 10 estações Helper +
+subprefeituras (rop.shp).
 Grava:
   docs/dados/previsao.js      lido pela página (window.PREVISAO)
   docs/dados/previsao.json    os mesmos dados, para reutilização
-  docs/img/compartilhar.png   cartão 1200x630 de Hoje para prévia em links (og:image)
-No GitHub Actions (variável GITHUB_ACTIONS) ou com --carimbar, também carimba a versão nos
-endereços de docs/index.html (?v=AAAAMMDDHHMM), incluindo img/compartilhar.png.
+  docs/img/compartilhar.png   cartão 1200x630 de Hoje (og:image)
+  docs/alerta/*.html          páginas Open Graph individuais por dia
 Uso: python gerar_painel.py
 """
 from __future__ import annotations
@@ -29,7 +25,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 
-from calor import inmet, poaclima, previsao, protocolo
+from calor import estacoes, inmet, poaclima, previsao, protocolo
 
 AQUI = Path(__file__).resolve().parent
 SAIDA = AQUI / "docs" / "dados"
@@ -65,7 +61,6 @@ def extremos(dia: pd.DataFrame, coluna: str) -> dict:
 
 
 def resumo_uv(dia_gfs: pd.DataFrame) -> dict:
-    """Máximos diários do UVI já calculado pelo NOAA/GFS, com nuvens e para céu limpo."""
     com_nuvens, ceu_limpo = extremos(dia_gfs, "uv_index"), extremos(dia_gfs, "uv_index_clear_sky")
     return {"max": com_nuvens["max"], "h_max": com_nuvens["h_max"],
             "max_ceu_limpo": ceu_limpo["max"], "h_max_ceu_limpo": ceu_limpo["h_max"]}
@@ -137,8 +132,7 @@ def gerar_imagem_compartilhar(
 ) -> None:
     """Gera imagem PNG (1200x630) com o alerta de um dia específico."""
     LARGURA, ALTURA = 1200, 630
-    bg = dia["cor_bg"]
-    fg = dia["cor_fg"]
+    bg, fg = dia["cor_bg"], dia["cor_fg"]
 
     img = Image.new("RGBA", (LARGURA, ALTURA), bg)
     draw = ImageDraw.Draw(img)
@@ -152,26 +146,22 @@ def gerar_imagem_compartilhar(
     f_item = _carregar_fonte(20, negrito=False)
     f_rodape = _carregar_fonte(18, negrito=False)
 
-    # Cabeçalho
     data_br = datetime.fromisoformat(dia["data"]).strftime("%d/%m/%Y")
     rotulo_dia = "Hoje" if eh_hoje else dia["dia_semana"]
     draw.text((60, 34), "PAINEL DE CALOR DE PORTO ALEGRE", fill=fg, font=f_cab)
     draw.text((1140, 34), f"{rotulo_dia}, {data_br}", fill=fg, font=f_data, anchor="ra")
 
-    # Selo CALOR NÍVEL X
     selo_txt = f"CALOR NÍVEL {dia['nivel']}"
     larg_selo = draw.textlength(selo_txt, font=f_selo) + 96
     x0_selo = (LARGURA - larg_selo) / 2
     draw.rounded_rectangle([x0_selo, 76, x0_selo + larg_selo, 174], radius=49, fill=fg)
     draw.text((600, 125), selo_txt, fill=bg, font=f_selo, anchor="mm")
 
-    # Motivo centralizado
     y = 194
     for linha in _quebrar_linhas(draw, dia["motivo"], f_motivo, 1080, max_linhas=2):
         draw.text((600, y), linha, fill=fg, font=f_motivo, anchor="ma")
         y += 34
 
-    # Sensação térmica atual (apenas para Hoje) ou previsão do dia
     utci_atual = hora_atual = None
     if eh_hoje:
         agora_str = agora.strftime("%Y-%m-%dT%H:%M")
@@ -206,7 +196,6 @@ def gerar_imagem_compartilhar(
     max_txt = f"Máxima do dia: {max_str} às {h_max}"
     linhas_info = [f"Horário mais crítico: {janela}", sens_txt, uv_txt, max_txt]
 
-    # Quadro translúcido central
     quadro_topo = y + 10
     altura_quadro = 172
     overlay = Image.new("RGBA", (LARGURA, ALTURA), (0, 0, 0, 0))
@@ -224,7 +213,6 @@ def gerar_imagem_compartilhar(
         draw.ellipse([72, cy - 6, 84, cy + 6], fill=fg)
         draw.text((98, cy), texto_l, fill=fg, font=f_info, anchor="lm")
 
-    # Recomendações
     y = quadro_topo + altura_quadro + 18
     titulo_rec = "O que fazer" if dia["nivel"] > 1 else "Recomendações"
     draw.text((60, y), titulo_rec, fill=fg, font=f_sec)
@@ -333,8 +321,8 @@ def main() -> None:
     for df in (ec, gf, mme):
         df["date"] = df["time"].dt.date
     agora = datetime.now(ZoneInfo(previsao.FUSO))
-    todos_dias = list(dict.fromkeys(ec["date"]))          # inclui os dias anteriores (contexto das regras)
-    dias = [d for d in todos_dias if d >= agora.date()]  # o painel mostra de hoje em diante
+    todos_dias = list(dict.fromkeys(ec["date"]))
+    dias = [d for d in todos_dias if d >= agora.date()]
 
     print("Coletando a previsão diária do PoaClima/Catavento...")
     try:
@@ -351,22 +339,16 @@ def main() -> None:
         cubos = previsao.baixar_ensemble(om, pontos)
         nmep = {k: previsao.nmep_diario(c["cubo"], c["datas"], dias) for k, c in cubos.items()}
         ensemble_ok = True
-    except Exception as erro:  # o painel sai sem as probabilidades
+    except Exception as erro:
         print(f"Aviso: ensemble indisponível ({erro})", file=sys.stderr)
         nmep, ensemble_ok = {"ecmwf": {}, "gfs": {}}, False
 
     print("Coletando avisos meteorológicos do INMET para Porto Alegre...")
     try:
         avisos_inmet = inmet.coletar_alertas_inmet()
-    except Exception as erro:  # falha do INMET não derruba a geração do painel de calor
+    except Exception as erro:
         print(f"Aviso: coleta do INMET indisponível ({erro})", file=sys.stderr)
-        avisos_inmet = {
-            "alertas": [],
-            "alertas_futuros": [],
-            "max_severidade": None,
-            "fonte": "api",
-            "consultado": False,
-        }
+        avisos_inmet = {"alertas": [], "alertas_futuros": [], "max_severidade": None, "fonte": "api", "consultado": False}
 
     diag_todos = protocolo.aplicar_regras_multidiarias([protocolo.avaliar_dia(mme[mme["date"] == d]) for d in todos_dias])
     anteriores = [{"data": d.isoformat(), "nivel": x["nivel"], "gatilho": x["gatilho"]}
@@ -386,20 +368,16 @@ def main() -> None:
         if poa is not None:
             fonte_tempo = "PoaClima · Catavento"
         else:
-            print(f"Aviso: dia {d.isoformat()} sem dados do PoaClima; aplicando contingência Open-Meteo.", file=sys.stderr)
             cod = r_gf["codigo"]
             poa = {
                 "data": d.isoformat(),
-                "temp_min_c": t_mme["min"],
-                "temp_max_c": t_mme["max"],
+                "temp_min_c": t_mme["min"], "temp_max_c": t_mme["max"],
                 "chuva_mm": round((r_ec["chuva_mm"] + r_gf["chuva_mm"]) / 2.0, 1),
                 "umidade_min_pct": round((r_ec["ur_min"] + r_gf["ur_min"]) / 2.0),
                 "umidade_max_pct": round((r_ec["ur_max"] + r_gf["ur_max"]) / 2.0),
                 "vento_kmh": round((r_ec["vento_max"] + r_gf["vento_max"]) / 2.0),
-                "vento_dir": direcao,
-                "clima": r_gf["condicao"],
-                "icone": _MAPA_ICONE.get(cod, "nublado"),
-                "condicao": r_gf["condicao"],
+                "vento_dir": direcao, "clima": r_gf["condicao"],
+                "icone": _MAPA_ICONE.get(cod, "nublado"), "condicao": r_gf["condicao"],
             }
             fonte_tempo = "ECMWF/IFS + NOAA/GFS (PoaClima indisponível)"
 
@@ -412,19 +390,14 @@ def main() -> None:
             "pico_ibutg": diag["pico_ibutg"],
             "horas_utci_28": diag["horas_n2"], "horas_utci_32": diag["horas_32"], "horas_utci_34": diag["horas_n3"],
             "horas_utci_38": diag["horas_n4"], "horas_utci_48": diag["horas_n5"],
-            # Previsão pública diária: PoaClima (ou contingência Open-Meteo). Os extremos do
-            # consenso ficam separados para rastreabilidade e não alteram nenhum gatilho.
             "temp": {"min": poa["temp_min_c"], "h_min": None, "max": poa["temp_max_c"], "h_max": None},
-            "temp_openmeteo": t_mme,
-            "sensacao": extremos(dia_m, "UTCI_MME"), "uv": resumo_uv(dia_gf),
-            "clima": poa["clima"], "icone": poa["icone"], "condicao": poa["condicao"],
-            "tempo": fonte_tempo,
+            "temp_openmeteo": t_mme, "sensacao": extremos(dia_m, "UTCI_MME"), "uv": resumo_uv(dia_gf),
+            "clima": poa["clima"], "icone": poa["icone"], "condicao": poa["condicao"], "tempo": fonte_tempo,
             "vento_max": poa["vento_kmh"], "vento_dir": poa["vento_dir"],
             "vento_openmeteo": {"max": max(r_ec["vento_max"], r_gf["vento_max"]),
                                 "rajada_max": max(r_ec["rajada_max"], r_gf["rajada_max"]),
                                 "dir": direcao, "seta": seta},
-            "poaclima": poa,
-            "modelos": {"ecmwf": r_ec, "gfs": r_gf},
+            "poaclima": poa, "modelos": {"ecmwf": r_ec, "gfs": r_gf},
         })
 
     f = (ec["date"] >= agora.date()).to_numpy()
@@ -440,6 +413,24 @@ def main() -> None:
         "ibutg": mme["WBGT_MME"].to_numpy()[f],
         "uv": gf["uv_index"].to_numpy()[f], "uv_ceu_limpo": gf["uv_index_clear_sky"].to_numpy()[f],
     }
+
+    print("Coletando estações meteorológicas (Helper) e subprefeituras...")
+    agora_str = agora.strftime("%Y-%m-%dT%H:%M")
+    uv_clr_atual = None
+    for t_str, val in zip(horario["tempo"], horario["uv_ceu_limpo"]):
+        if t_str <= agora_str and val is not None and math.isfinite(float(val)):
+            uv_clr_atual = float(val)
+
+    try:
+        estacoes_fc = estacoes.coletar_estacoes_helper(uv_clear=uv_clr_atual)
+        caminho_rop = AQUI / "dados" / "rop.shp"
+        if not caminho_rop.exists():
+            caminho_rop = AQUI / "rop.shp"
+        territorios_fc = estacoes.atribuir_territorios(caminho_rop, estacoes_fc)
+    except Exception as erro:
+        print(f"Aviso: coleta das estações Helper indisponível ({erro})", file=sys.stderr)
+        estacoes_fc, territorios_fc = {"type": "FeatureCollection", "features": []}, None
+
     dados = limpar({
         "gerado_em": agora.isoformat(timespec="minutes"), "local": "Porto Alegre (RS)",
         "centro": [previsao.LAT_CENTRAL, previsao.LON_CENTRAL], "raio_km": previsao.RAIO_KM, "pontos": len(pontos),
@@ -449,6 +440,7 @@ def main() -> None:
             "sensacao_alertas_e_series": "ECMWF/IFS e NOAA/GFS, via Open-Meteo",
             "uv": "NOAA/GFS, via Open-Meteo",
             "avisos_meteorologicos": "INMET (apiprevmet3.inmet.gov.br)",
+            "estacoes": "Helper Tecnologia / Rede Hidrometeorológica de POA",
         },
         "poaclima": {"url": poaclima.URL_PAINEL, "atualizado_em": clima_poa["atualizado_em"],
                      "coletado_em": clima_poa["coletado_em"], "disponivel": poaclima_ok},
@@ -456,6 +448,10 @@ def main() -> None:
         "uv_fonte": "NOAA/GFS, via Open-Meteo", "dias": saida_dias, "dias_anteriores": anteriores,
         "horario": {k: list(v) for k, v in horario.items()},
     })
+    # Anexados APÓS limpar() para preservar as coordenadas geográficas com precisão total
+    dados["estacoes"] = estacoes_fc
+    dados["territorios"] = territorios_fc
+
     SAIDA.mkdir(parents=True, exist_ok=True)
     texto = json.dumps(dados, ensure_ascii=False, separators=(",", ":"))
     (SAIDA / "previsao.json").write_text(texto, encoding="utf-8")
@@ -471,22 +467,8 @@ def main() -> None:
     if os.environ.get("GITHUB_ACTIONS") or "--carimbar" in sys.argv:
         carimbar_versao(versao)
 
-    if os.environ.get("GITHUB_ACTIONS") or "--carimbar" in sys.argv:
-        carimbar_versao(agora.strftime("%Y%m%d%H%M"))
-
-    print(f"\nPrevisão gerada em {agora:%d/%m/%Y %H:%M} (ensemble: {'sim' if ensemble_ok else 'não'})")
-    if avisos_inmet.get("consultado"):
-        print(f"  INMET: {len(avisos_inmet.get('alertas', []))} aviso(s) hoje "
-              f"(máx: {avisos_inmet.get('max_severidade') or 'nenhum'})")
-    else:
-        print("  INMET: indisponível nesta atualização")
-    for x in anteriores:
-        print(f"  (anterior) {x['data']}  N{x['nivel']}  | {x['gatilho']}")
-    for x in saida_dias:
-        tmax = f"{x['temp']['max']:4.1f}" if x["temp"]["max"] is not None else "  — "
-        ch_poa = f"{x['poaclima']['chuva_mm']:4.1f}" if x["poaclima"]["chuva_mm"] is not None else "  — "
-        print(f"  {x['dia_semana']:<8} {x['data']}  N{x['nivel']} {x['nome']:<11} Tmáx PoaClima {tmax}  "
-              f"sensação máx {x['sensacao']['max']:4.1f}  chuva PoaClima {ch_poa} mm  | {x['gatilho']}")
+    n_est = sum(1 for ft in estacoes_fc.get("features", []) if ft["properties"].get("utci_c") is not None)
+    print(f"\nPrevisão gerada em {agora:%d/%m/%Y %H:%M} (ensemble: {'sim' if ensemble_ok else 'não'} | estações UTCI: {n_est}/10)")
 
 
 if __name__ == "__main__":
