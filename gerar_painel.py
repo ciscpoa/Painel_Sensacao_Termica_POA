@@ -1,8 +1,13 @@
-"""Gera os dados do painel público do Protocolo de Calor de Porto Alegre.
+"""Gera os dados de previsão do painel público do Protocolo de Calor de Porto Alegre.
 
 Coleta a previsão diária pública do PoaClima/Catavento, as séries ECMWF/IFS e NOAA/GFS via
-Open-Meteo, os avisos meteorológicos do INMET e as leituras das 10 estações Helper +
-subprefeituras (rop.shp).
+Open-Meteo e os avisos meteorológicos do INMET.
+
+A coleta das 10 estações Helper, o cálculo de UTCI/Tmrt das estações e a associação das
+subprefeituras são executados separadamente por atualizar_estacoes.py, com atualização
+independente a cada 15 minutos. Este arquivo mantém somente a rotina de previsão, executada
+a cada 3 horas.
+
 Grava:
   docs/dados/previsao.js      lido pela página (window.PREVISAO)
   docs/dados/previsao.json    os mesmos dados, para reutilização
@@ -27,7 +32,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 
-from calor import estacoes, inmet, poaclima, previsao, protocolo
+from calor import inmet, poaclima, previsao, protocolo
 
 AQUI = Path(__file__).resolve().parent
 SAIDA = AQUI / "docs" / "dados"
@@ -416,43 +421,6 @@ def main() -> None:
         "uv": gf["uv_index"].to_numpy()[f], "uv_ceu_limpo": gf["uv_index_clear_sky"].to_numpy()[f],
     }
 
-    print("Coletando estações meteorológicas (Helper) e subprefeituras...")
-    agora_str = agora.strftime("%Y-%m-%dT%H:%M")
-    uv_clr_atual = None
-    for t_str, val in zip(horario["tempo"], horario["uv_ceu_limpo"]):
-        if t_str <= agora_str and val is not None and math.isfinite(float(val)):
-            uv_clr_atual = float(val)
-
-    # A coleta das estações e a leitura do shapefile são independentes.
-    # Uma falha no arquivo territorial não deve apagar os pontos da Helper.
-    estacoes_fc = {"type": "FeatureCollection", "features": []}
-    try:
-        estacoes_fc = estacoes.coletar_estacoes_helper(uv_clear=uv_clr_atual)
-        n_estacoes = len(estacoes_fc.get("features", []))
-        n_utci = sum(
-            1 for ft in estacoes_fc.get("features", [])
-            if ft.get("properties", {}).get("utci_c") is not None
-        )
-        print(f"Helper: {n_estacoes} estações recebidas; {n_utci} com UTCI calculado.")
-    except Exception as erro:
-        print(f"Aviso: coleta das estações Helper indisponível ({erro})", file=sys.stderr)
-
-    caminho_rop = AQUI / "dados" / "rop.shp"
-    if not caminho_rop.exists():
-        caminho_rop = AQUI / "rop.shp"
-
-    territorios_fc = None
-    try:
-        territorios_fc = estacoes.atribuir_territorios(caminho_rop, estacoes_fc)
-        n_territorios = len(territorios_fc.get("features", [])) if territorios_fc else 0
-        if n_territorios:
-            print(f"Subprefeituras carregadas: {n_territorios}.")
-        else:
-            print(f"Aviso: nenhum território foi carregado a partir de {caminho_rop}.", file=sys.stderr)
-    except Exception as erro:
-        print(f"Aviso: falha ao carregar subprefeituras de {caminho_rop} ({erro})", file=sys.stderr)
-        territorios_fc = None
-
     dados = limpar({
         "gerado_em": agora.isoformat(timespec="minutes"), "local": "Porto Alegre (RS)",
         "centro": [previsao.LAT_CENTRAL, previsao.LON_CENTRAL], "raio_km": previsao.RAIO_KM, "pontos": len(pontos),
@@ -462,7 +430,6 @@ def main() -> None:
             "sensacao_alertas_e_series": "ECMWF/IFS e NOAA/GFS, via Open-Meteo",
             "uv": "NOAA/GFS, via Open-Meteo",
             "avisos_meteorologicos": "INMET (apiprevmet3.inmet.gov.br)",
-            "estacoes": "Helper Tecnologia / Rede Hidrometeorológica de POA",
         },
         "poaclima": {"url": poaclima.URL_PAINEL, "atualizado_em": clima_poa["atualizado_em"],
                      "coletado_em": clima_poa["coletado_em"], "disponivel": poaclima_ok},
@@ -470,9 +437,6 @@ def main() -> None:
         "uv_fonte": "NOAA/GFS, via Open-Meteo", "dias": saida_dias, "dias_anteriores": anteriores,
         "horario": {k: list(v) for k, v in horario.items()},
     })
-    dados["estacoes"] = estacoes_fc
-    dados["territorios"] = territorios_fc
-
     SAIDA.mkdir(parents=True, exist_ok=True)
     texto = json.dumps(dados, ensure_ascii=False, separators=(",", ":"))
     (SAIDA / "previsao.json").write_text(texto, encoding="utf-8")
@@ -488,8 +452,10 @@ def main() -> None:
     if os.environ.get("GITHUB_ACTIONS") or "--carimbar" in sys.argv:
         carimbar_versao(versao)
 
-    n_est = sum(1 for ft in estacoes_fc.get("features", []) if ft["properties"].get("utci_c") is not None)
-    print(f"\nPrevisão gerada em {agora:%d/%m/%Y %H:%M} (ensemble: {'sim' if ensemble_ok else 'não'} | estações UTCI: {n_est}/10)")
+    print(
+        f"\nPrevisão gerada em {agora:%d/%m/%Y %H:%M} "
+        f"(ensemble: {'sim' if ensemble_ok else 'não'})."
+    )
 
 
 if __name__ == "__main__":
