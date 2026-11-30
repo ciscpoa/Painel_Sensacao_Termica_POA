@@ -374,6 +374,9 @@
   const grupos = FAIXAS.map((f) => ({ f, periodos: segmentosFaixa(d, f) })).filter((g) => g.periodos.length)
     .sort((a, b) => a.f.de - b.f.de);
 
+  const ventoKmh = est?.vento_ms == null ? null : Number(est.vento_ms) * 3.6;
+  const rajadaKmh = est?.vento_rajada_ms == null ? null : Number(est.vento_rajada_ms) * 3.6;
+
   trocar($("sensacao"),
     el("h2", { class: "rotulo" },
       modoEst ? `Sensação térmica · ${est.estacao}` : (ehAtual ? "Sensação térmica atual" : "Sensação térmica máxima"),
@@ -385,10 +388,12 @@
       el("strong", {}, grau(valor)),
       el("span", { class: "hora" }, hora)),
     modoEst ? el("div", { class: "grade-estacao" },
-      el("div", {}, el("span", {}, "Temp. do ar"), el("strong", {}, est.ta_c == null ? "—" : `${f1(est.ta_c)} °C`)),
+      el("div", {}, el("span", {}, "Temperatura do ar"), el("strong", {}, est.ta_c == null ? "—" : `${f1(est.ta_c)} °C`)),
       el("div", {}, el("span", {}, "Umidade"), el("strong", {}, est.ur_pct == null ? "—" : `${f0(est.ur_pct)}%`)),
-      el("div", {}, el("span", {}, "Vento"), el("strong", {}, est.vento_ms == null ? "—" : `${f1(est.vento_ms)} m/s`)),
-      el("div", {}, el("span", {}, "Tmrt est."), el("strong", {}, est.tmrt_c == null ? "—" : `${f1(est.tmrt_c)} °C`)),
+      el("div", {}, el("span", {}, "Vento"), el("strong", {}, ventoKmh == null ? "—" : `${f1(ventoKmh)} km/h`)),
+      rajadaKmh != null && Number.isFinite(rajadaKmh)
+        ? el("div", {}, el("span", {}, "Rajada de vento"), el("strong", {}, `${f1(rajadaKmh)} km/h`))
+        : null,
       el("div", {}, el("span", {}, "UV / GHI est."), el("strong", {}, est.uv == null ? "—" : `${f1(est.uv)} / ${est.ghi_wm2 ?? "—"} W/m²`)),
       el("div", {}, el("span", {}, "Chuva acum."), el("strong", {}, est.chuva_mm == null ? "—" : `${f1(est.chuva_mm)} mm`)),
     ) : (ehAtual ? el("p", { class: "maximo" }, `Máxima prevista hoje: ${grau(d.sensacao.max)} às ${d.sensacao.h_max}`) : null),
