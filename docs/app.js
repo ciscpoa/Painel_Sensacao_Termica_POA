@@ -935,94 +935,143 @@
     function atualizarVisibilidadeTerritorios() {
       const vis = $("toggle-territories")?.checked ? "visible" : "none";
       ["territories-fill", "territories-line"].forEach((id) => {
-        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
+        if (!map.getLayer(id)) return;
+        const visAtual = map.getLayoutProperty(id, "visibility") || "visible";
+        if (visAtual !== vis) map.setLayoutProperty(id, "visibility", vis);
       });
     }
 
+    // Calcula a extensão espacial diretamente das geometrias. Muitos GeoJSON
+    // exportados de shapefiles não incluem a propriedade "bbox" na raiz.
+    function calcularBoundsGeoJSON(fc) {
+      if (!ehFeatureCollection(fc) || !fc.features.length) return null;
+      let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
+
+      function percorrerCoordenadas(valor) {
+        if (!Array.isArray(valor)) return;
+        if (valor.length >= 2 && typeof valor[0] === "number" && typeof valor[1] === "number") {
+          const lon = valor[0], lat = valor[1];
+          if (Number.isFinite(lon) && Number.isFinite(lat)) {
+            minLon = Math.min(minLon, lon);
+            minLat = Math.min(minLat, lat);
+            maxLon = Math.max(maxLon, lon);
+            maxLat = Math.max(maxLat, lat);
+          }
+          return;
+        }
+        for (const item of valor) percorrerCoordenadas(item);
+      }
+
+      function percorrerGeometria(geometria) {
+        if (!geometria) return;
+        if (geometria.type === "GeometryCollection") {
+          (geometria.geometries || []).forEach(percorrerGeometria);
+        } else {
+          percorrerCoordenadas(geometria.coordinates);
+        }
+      }
+
+      fc.features.forEach((feature) => percorrerGeometria(feature.geometry));
+      if (![minLon, minLat, maxLon, maxLat].every(Number.isFinite)) return null;
+      if (minLon === maxLon || minLat === maxLat) return null;
+      return [[minLon, minLat], [maxLon, maxLat]];
+    }
+
     function ajustarEnquadramentoInicial() {
-      if (mapaEnquadrado || !map.loaded() || territoriosFC?.bbox?.length !== 4) return;
-      map.fitBounds(
-        [[territoriosFC.bbox[0], territoriosFC.bbox[1]], [territoriosFC.bbox[2], territoriosFC.bbox[3]]],
-        { padding: 20, duration: 0 }
-      );
+      if (mapaEnquadrado || !map.isStyleLoaded()) return;
+      const bounds = calcularBoundsGeoJSON(territoriosFC);
+      if (!bounds) return;
+
+      // Enquadra o limite externo das 17 subprefeituras, em vez de usar um
+      // centro aproximado ao norte da cidade.
+      map.fitBounds(bounds, {
+        padding: { top: 48, right: 48, bottom: 48, left: 48 },
+        maxZoom: 12,
+        duration: 0,
+      });
       mapaEnquadrado = true;
     }
 
+    let instalandoCamadas = false;
     function instalarCamadas() {
-      if (!map.isStyleLoaded()) return;
+      if (!map.isStyleLoaded() || instalandoCamadas) return;
+      instalandoCamadas = true;
+      try {
+        // setStyle() remove as fontes e camadas adicionadas pela aplicação.
+        // Por isso, esta função é idempotente e pode ser chamada a cada styledata.
+        if (!map.getSource("territories")) {
+          map.addSource("territories", { type: "geojson", data: territoriosFC });
+        }
+        if (!map.getSource("stations")) {
+          map.addSource("stations", { type: "geojson", data: estacoesFC });
+        }
 
-      if (!map.getSource("territories")) {
-        map.addSource("territories", { type: "geojson", data: territoriosFC });
-      }
-      if (!map.getSource("stations")) {
-        map.addSource("stations", { type: "geojson", data: estacoesFC });
-      }
-
-      if (!map.getLayer("territories-fill")) {
         const firstSym = (map.getStyle().layers || []).find((l) => l.type === "symbol");
         const before = firstSym ? firstSym.id : undefined;
-        map.addLayer({
-          id: "territories-fill",
-          type: "fill",
-          source: "territories",
-          paint: {
-            "fill-color": ["coalesce", ["get", "utci_cor"], "#94a3b8"],
-            "fill-opacity": 0.34,
-          },
-        }, before);
-      }
 
-      if (!map.getLayer("territories-line")) {
-        const firstSym = (map.getStyle().layers || []).find((l) => l.type === "symbol");
-        const before = firstSym ? firstSym.id : undefined;
-        map.addLayer({
-          id: "territories-line",
-          type: "line",
-          source: "territories",
-          paint: { "line-color": "#00d9ff", "line-width": 1.6 },
-        }, before);
-      }
+        if (!map.getLayer("territories-fill")) {
+          map.addLayer({
+            id: "territories-fill",
+            type: "fill",
+            source: "territories",
+            paint: {
+              "fill-color": ["coalesce", ["get", "utci_cor"], "#94a3b8"],
+              "fill-opacity": 0.34,
+            },
+          }, before);
+        }
 
-      if (!map.getLayer("stations-circles")) {
-        map.addLayer({
-          id: "stations-circles",
-          type: "circle",
-          source: "stations",
-          paint: {
-            "circle-radius": 15,
-            "circle-color": ["coalesce", ["get", "cor"], "#94a3b8"],
-            "circle-stroke-color": "#172033",
-            "circle-stroke-width": 2,
-            "circle-opacity": 0.96,
-          },
-        });
-      }
+        if (!map.getLayer("territories-line")) {
+          map.addLayer({
+            id: "territories-line",
+            type: "line",
+            source: "territories",
+            paint: { "line-color": "#00d9ff", "line-width": 1.6 },
+          }, before);
+        }
 
-      if (!map.getLayer("stations-labels")) {
-        map.addLayer({
-          id: "stations-labels",
-          type: "symbol",
-          source: "stations",
-          layout: {
-            "text-field": [
-              "case",
-              ["==", ["get", "utci_c"], null],
-              "—",
-              ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°"],
-            ],
-            "text-size": 11.5,
-            "text-allow-overlap": true,
-          },
-          paint: {
-            "text-color": ["coalesce", ["get", "fg"], "#111"],
-            "text-halo-color": "rgba(255,255,255,0.7)",
-            "text-halo-width": 0.8,
-          },
-        });
-      }
+        if (!map.getLayer("stations-circles")) {
+          map.addLayer({
+            id: "stations-circles",
+            type: "circle",
+            source: "stations",
+            paint: {
+              "circle-radius": 15,
+              "circle-color": ["coalesce", ["get", "cor"], "#94a3b8"],
+              "circle-stroke-color": "#172033",
+              "circle-stroke-width": 2,
+              "circle-opacity": 0.96,
+            },
+          });
+        }
 
-      atualizarVisibilidadeTerritorios();
-      aplicarDadosNasCamadas();
+        if (!map.getLayer("stations-labels")) {
+          map.addLayer({
+            id: "stations-labels",
+            type: "symbol",
+            source: "stations",
+            layout: {
+              "text-field": [
+                "case",
+                ["==", ["get", "utci_c"], null],
+                "—",
+                ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°"],
+              ],
+              "text-size": 11.5,
+              "text-allow-overlap": true,
+            },
+            paint: {
+              "text-color": ["coalesce", ["get", "fg"], "#111"],
+              "text-halo-color": "rgba(255,255,255,0.7)",
+              "text-halo-width": 0.8,
+            },
+          });
+        }
+
+        atualizarVisibilidadeTerritorios();
+      } finally {
+        instalandoCamadas = false;
+      }
     }
 
     async function atualizarDadosEstacoes() {
@@ -1077,10 +1126,22 @@
       }
     }
 
-    map.on("style.load", instalarCamadas);
+    // load cobre a primeira abertura; style.load/styledata cobrem cada troca
+    // entre o mapa de ruas e o satélite. As camadas são recriadas usando os
+    // GeoJSON mantidos em memória (estacoesFC e territoriosFC).
     map.on("load", () => {
       instalarCamadas();
       ajustarEnquadramentoInicial();
+    });
+    map.on("style.load", () => {
+      instalarCamadas();
+      ajustarEnquadramentoInicial();
+    });
+    map.on("styledata", () => {
+      if (map.isStyleLoaded()) {
+        instalarCamadas();
+        ajustarEnquadramentoInicial();
+      }
     });
 
     map.on("click", "stations-circles", (ev) => {
@@ -1104,7 +1165,12 @@
     });
 
     $("mapa-basemap")?.addEventListener("change", (e) => {
-      map.setStyle(e.target.value === "satellite" ? SAT : "https://tiles.openfreemap.org/styles/liberty");
+      const estilo = e.target.value === "satellite" ? SAT : "https://tiles.openfreemap.org/styles/liberty";
+      // Cada setStyle apaga as camadas customizadas. Os eventos style.load e
+      // styledata acima reinstalam os polígonos e as estações após o novo estilo.
+      // diff:false força a troca integral do estilo-base. Assim, qualquer
+      // fonte/camada personalizada antiga é removida e recriada no style.load.
+      map.setStyle(estilo, { diff: false });
     });
     $("toggle-territories")?.addEventListener("change", atualizarVisibilidadeTerritorios);
 
