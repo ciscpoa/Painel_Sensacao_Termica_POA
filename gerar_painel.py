@@ -155,7 +155,7 @@ def gerar_imagem_compartilhar(
 
     data_br = datetime.fromisoformat(dia["data"]).strftime("%d/%m/%Y")
     rotulo_dia = "Hoje" if eh_hoje else dia["dia_semana"]
-    draw.text((60, 34), "PAINEL DE CALOR DE PORTO ALEGRE", fill=fg, font=f_cab)
+    draw.text((60, 34), "PAINEL DE SENSAÇÃO TÉRMICA DE PORTO ALEGRE", fill=fg, font=f_cab)
     draw.text((1140, 34), f"{rotulo_dia}, {data_br}", fill=fg, font=f_data, anchor="ra")
 
     selo_txt = f"CALOR NÍVEL {dia['nivel']}"
@@ -268,7 +268,7 @@ def gerar_paginas_alerta(dias: list[dict], horario: dict, agora: datetime, versa
         if eh_hoje:
             gerar_imagem_compartilhar(dia, horario, agora, destino=dir_img / "compartilhar.png", eh_hoje=True)
 
-        titulo = f"Calor Nível {dia['nivel']} — {rotulo}, {data_br} | Painel de Calor de Porto Alegre"
+        titulo = f"Calor Nível {dia['nivel']} — {rotulo}, {data_br} | Painel de Sensação Térmica de Porto Alegre"
         desc = f"{dia['motivo']} Máxima prevista: {round(dia['sensacao']['max'])} °C."
         url_pagina = f"{base_url}/alerta/{data_iso}.html"
         url_img = f"{base_url}/img/{img_nome}?v={versao}"
