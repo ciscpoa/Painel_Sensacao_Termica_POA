@@ -1,11 +1,10 @@
-# Previsão meteorológica a cada 3 h; estações Helper + IFS a cada 15 min.
+# Previsão meteorológica a cada 3 h; estações + alertas regionais a cada 15 min.
 name: Atualizar painel de sensação térmica
 
 on:
   schedule:
-    # Horários em UTC. O deslocamento evita o início da hora, período de maior carga.
-    - cron: "7,22,37,52 * * * *"  # estações: a cada 15 minutos
-    - cron: "10 */3 * * *"        # previsão: a cada 3 horas
+    - cron: "7,22,37,52 * * * *"  # estações e alertas regionais
+    - cron: "10 */3 * * *"        # previsão meteorológica
   workflow_dispatch:
   push:
     branches: [main]
@@ -15,18 +14,22 @@ permissions:
   pages: write
   id-token: write
 
-# Evita dois deploys simultâneos do GitHub Pages.
+# Serializa todos os deploys do Pages deste repositório.
 concurrency:
-  group: pages
+  group: pages-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
   gerar:
+    # O próprio robô grava os dados gerados no branch. Não iniciar outro ciclo
+    # para esses commits: isso evita uma cadeia de execuções e pushes concorrentes.
+    if: ${{ github.event_name != 'push' || github.actor != 'github-actions[bot]' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: true
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -39,44 +42,53 @@ jobs:
       - name: Testar os gatilhos do protocolo
         run: python -m pytest -q tests
 
-      # Em push ou execução manual, atualiza previsão e estações.
-      # Nos agendamentos, cada bloco roda apenas no seu horário.
       - name: Gerar previsão meteorológica (ciclo de 3 horas)
         id: previsao
         if: ${{ github.event_name != 'schedule' || github.event.schedule == '10 */3 * * *' }}
         run: python gerar_painel.py
 
-      - name: Atualizar estações Helper + IFS (ciclo de 15 minutos)
+      - name: Atualizar estações Helper + UTCI + alertas regionais POA Clima
         id: estacoes
         if: ${{ github.event_name != 'schedule' || github.event.schedule == '7,22,37,52 * * * *' }}
         continue-on-error: true
         run: python atualizar_estacoes.py
 
-      - name: Persistir arquivos da previsão
-        if: ${{ steps.previsao.outcome == 'success' }}
+      # Um único commit agrega os resultados disponíveis nesta execução.
+      # O rebase/retry integra alterações manuais feitas enquanto o job rodava.
+      - name: Persistir arquivos gerados
+        if: ${{ steps.previsao.outcome == 'success' || steps.estacoes.outcome == 'success' }}
+        shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A docs/dados/previsao.js docs/dados/previsao.json docs/index.html docs/alerta docs/img/compartilhar.png
-          if ! git diff --cached --quiet; then
-            git commit -m "Atualiza previsão meteorológica do painel"
-            git push
-          else
-            echo "Nenhum arquivo de previsão mudou."
+
+          if [ "${{ steps.previsao.outcome }}" = "success" ]; then
+            git add -A docs/dados/previsao.js docs/dados/previsao.json docs/index.html docs/alerta docs/img/compartilhar.png
           fi
 
-      - name: Persistir dados das estações
-        if: ${{ steps.estacoes.outcome == 'success' }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A docs/dados/estacoes.json
-          if ! git diff --cached --quiet; then
-            git commit -m "Atualiza estações UTCI (15 min)"
-            git push
-          else
-            echo "Dados das estações sem alterações."
+          if [ "${{ steps.estacoes.outcome }}" = "success" ]; then
+            git add -A docs/dados/estacoes.json
           fi
+
+          if git diff --cached --quiet; then
+            echo "Nenhum arquivo gerado mudou."
+            exit 0
+          fi
+
+          git commit -m "Atualiza dados do painel"
+
+          for tentativa in 1 2 3; do
+            git fetch origin main
+            git rebase origin/main
+            if git push origin HEAD:main; then
+              echo "Dados gerados persistidos no branch main."
+              exit 0
+            fi
+            echo "Push rejeitado na tentativa ${tentativa}; buscando novamente a branch main."
+          done
+
+          echo "Não foi possível persistir os dados após três tentativas."
+          exit 1
 
       - uses: actions/configure-pages@v5
 
