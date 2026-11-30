@@ -850,6 +850,8 @@
   const geojsonVazio = { type: "FeatureCollection", features: [] };
   let estacoesFC = geojsonVazio;
   let territoriosFC = geojsonVazio;
+  let alertasSubprefeiturasFC = geojsonVazio;
+  let avisosDefesaCivil = null;
   let dadosEstacoesCarregados = false;
   let mapaCarregado = false;
   let mapaEnquadrado = false;
@@ -857,6 +859,7 @@
   let atualizacaoEmAndamento = false;
   let camadasBase = [];
   let eventosEstacoesRegistrados = false;
+  let eventosDefesaCivilRegistrados = false;
 
   const RMPA = [[-52.22, -30.69], [-50.31, -29.42]];
   const ESTILO_RUAS = "https://tiles.openfreemap.org/styles/liberty";
@@ -874,6 +877,7 @@
     attributionControl: true,
   });
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
+  map.addControl(controleLegendaDefesaCivil(), "bottom-left");
 
   function atualizarIndicador(texto, erro = false) {
     const indicador = $("mapa-atualizado");
@@ -908,6 +912,199 @@
       minute: "2-digit",
       hourCycle: "h23",
     }).format(data);
+  }
+
+  const CORES_DEFESA_CIVIL = {
+    sem_aviso: { cor: "#22c55e", texto: "#ffffff", formato: "circulo" },
+    amarelo: { cor: "#facc15", texto: "#172033", formato: "triangulo" },
+    laranja: { cor: "#f97316", texto: "#ffffff", formato: "triangulo" },
+    vermelho: { cor: "#e11d48", texto: "#ffffff", formato: "triangulo" },
+    indefinido: { cor: "#64748b", texto: "#ffffff", formato: "triangulo" },
+  };
+  const ORDEM_SEVERIDADE_DC = { amarelo: 1, laranja: 2, vermelho: 3 };
+
+  function nivelAvisoDefesaCivil(aviso) {
+    const cor = String(aviso?.cor_declarada || "").toLowerCase();
+    if (cor.startsWith("amarel")) return "amarelo";
+    if (cor.startsWith("laranja")) return "laranja";
+    if (cor.startsWith("vermelh")) return "vermelho";
+    return null;
+  }
+
+  function construirAlertasSubprefeituras(fcTerritorios, dadosDC) {
+    if (!ehFeatureCollection(fcTerritorios)) return geojsonVazio;
+    const consultaValida = Boolean(dadosDC?.consultado && dadosDC?.estrutura_ok);
+    const avisos = consultaValida && Array.isArray(dadosDC.vigentes) ? dadosDC.vigentes : [];
+    const niveis = avisos.map(nivelAvisoDefesaCivil).filter(Boolean);
+    const nivelMaisAlto = niveis.sort(
+      (a, b) => ORDEM_SEVERIDADE_DC[b] - ORDEM_SEVERIDADE_DC[a]
+    )[0];
+    const estado = !consultaValida ? "indefinido" : (!avisos.length ? "sem_aviso" : (nivelMaisAlto || "indefinido"));
+    const estilo = CORES_DEFESA_CIVIL[estado] || CORES_DEFESA_CIVIL.indefinido;
+
+    const features = fcTerritorios.features.map((territorio) => {
+      const props = territorio.properties || {};
+      const coordenada = props.ponto_mapa;
+      if (!Array.isArray(coordenada) || coordenada.length < 2 ||
+          !Number.isFinite(Number(coordenada[0])) || !Number.isFinite(Number(coordenada[1]))) return null;
+      const numero = Number(props.NUM);
+      const id = Number.isFinite(numero) ? numero : 0;
+      const icon = `dc-subpref-${id}-${estado}`;
+      return {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [Number(coordenada[0]), Number(coordenada[1])] },
+        properties: {
+          NUM: id,
+          NOME: String(props.NOME || "Subprefeitura"),
+          estado,
+          icone: icon,
+          cor: estilo.cor,
+          texto_cor: estilo.texto,
+          formato: estilo.formato,
+          avisos_json: JSON.stringify(avisos),
+          total_avisos: avisos.length,
+          consultado: consultaValida,
+          fonte: dadosDC?.fonte || "Defesa Civil de Porto Alegre",
+          url_fonte: dadosDC?.url || "https://prefeitura.poa.br/defesa-civil/avisos-e-alertas",
+          verificado_em: dadosDC?.verificado_em || "",
+          observacao: dadosDC?.observacao || "",
+        },
+      };
+    }).filter(Boolean);
+    return { type: "FeatureCollection", features };
+  }
+
+  function controleLegendaDefesaCivil() {
+    return {
+      onAdd() {
+        const caixa = document.createElement("div");
+        caixa.setAttribute("aria-label", "Legenda dos avisos da Defesa Civil");
+        caixa.style.cssText = "margin:0 0 12px 12px;padding:10px 12px;max-width:210px;border-radius:8px;background:rgba(15,30,45,.88);color:#fff;font:12px/1.35 Arial,sans-serif;box-shadow:0 1px 5px rgba(0,0,0,.35)";
+        const titulo = document.createElement("strong");
+        titulo.textContent = "Defesa Civil · por subprefeitura";
+        titulo.style.display = "block";
+        titulo.style.marginBottom = "6px";
+        caixa.append(titulo);
+        const itens = [
+          ["#22c55e", "Sem aviso recente"],
+          ["#facc15", "Amarelo · atenção"],
+          ["#f97316", "Laranja · risco alto"],
+          ["#e11d48", "Vermelho · risco muito alto"],
+          ["#64748b", "Não validado / cor não declarada"],
+        ];
+        itens.forEach(([cor, rotulo]) => {
+          const linha = document.createElement("div");
+          linha.style.cssText = "display:flex;align-items:center;gap:7px;margin-top:3px";
+          const amostra = document.createElement("span");
+          amostra.style.cssText = `display:inline-block;flex:0 0 11px;width:11px;height:11px;border-radius:2px;background:${cor};border:1px solid rgba(255,255,255,.8)`;
+          const texto = document.createElement("span");
+          texto.textContent = rotulo;
+          linha.append(amostra, texto);
+          caixa.append(linha);
+        });
+        return caixa;
+      },
+      onRemove() {},
+    };
+  }
+
+  function registrarIconesDefesaCivil(fc) {
+    if (!ehFeatureCollection(fc)) return;
+    for (const feature of fc.features) {
+      const p = feature.properties || {};
+      const id = p.icone;
+      if (!id || map.hasImage(id)) continue;
+      const canvas = document.createElement("canvas");
+      canvas.width = 72;
+      canvas.height = 80;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) continue;
+      ctx.save();
+      ctx.lineJoin = "round";
+      if (p.formato === "circulo") {
+        ctx.beginPath();
+        ctx.arc(36, 37, 25, 0, Math.PI * 2);
+        ctx.fillStyle = p.cor || CORES_DEFESA_CIVIL.sem_aviso.cor;
+        ctx.fill();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(36, 5);
+        ctx.lineTo(69, 69);
+        ctx.lineTo(3, 69);
+        ctx.closePath();
+        ctx.fillStyle = p.cor || CORES_DEFESA_CIVIL.indefinido.cor;
+        ctx.fill();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+      }
+      ctx.fillStyle = p.texto_cor || "#ffffff";
+      ctx.font = "700 25px Arial, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(p.NUM ?? ""), 36, p.formato === "circulo" ? 38 : 49);
+      ctx.restore();
+      map.addImage(id, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: 2 });
+    }
+  }
+
+  function popupDefesaCivil(feature) {
+    const p = feature.properties || {};
+    const caixa = document.createElement("div");
+    const titulo = document.createElement("strong");
+    titulo.textContent = `${p.NUM ? `${p.NUM}. ` : ""}${p.NOME || "Subprefeitura"}`;
+    caixa.append(titulo);
+
+    if (p.estado === "sem_aviso") {
+      const texto = document.createElement("p");
+      texto.textContent = "Nenhum aviso recente foi identificado na janela operacional de publicação adotada pelo coletor.";
+      caixa.append(texto);
+    } else if (p.estado === "indefinido") {
+      const texto = document.createElement("p");
+      texto.textContent = "Não foi possível validar a página da Defesa Civil. A ausência de marcador de risco não significa ausência de aviso.";
+      caixa.append(texto);
+    } else {
+      let avisos = [];
+      try { avisos = JSON.parse(p.avisos_json || "[]"); } catch (_) { avisos = []; }
+      avisos.forEach((aviso) => {
+        const bloco = document.createElement("p");
+        const nome = document.createElement("strong");
+        nome.textContent = aviso.titulo || "Aviso da Defesa Civil";
+        const data = document.createElement("span");
+        data.textContent = ` — publicado em ${aviso.data_br || aviso.data || "data não informada"}`;
+        bloco.append(nome, data);
+        if (aviso.cor_declarada) {
+          const cor = document.createElement("span");
+          cor.textContent = ` · cor declarada: ${aviso.cor_declarada}`;
+          bloco.append(cor);
+        }
+        if (aviso.url) {
+          const link = document.createElement("a");
+          link.href = aviso.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = " Abrir aviso";
+          bloco.append(link);
+        }
+        caixa.append(bloco);
+      });
+    }
+
+    const nota = document.createElement("small");
+    nota.textContent = "O coletor municipal não informa recorte por subprefeitura nem vigência horária. O mesmo aviso municipal é representado nos 17 territórios; a janela operacional considera a data de publicação de hoje/ontem e avisos futuros.";
+    caixa.append(nota);
+    const fonte = document.createElement("p");
+    const linkFonte = document.createElement("a");
+    linkFonte.href = p.url_fonte || "https://prefeitura.poa.br/defesa-civil/avisos-e-alertas";
+    linkFonte.target = "_blank";
+    linkFonte.rel = "noopener noreferrer";
+    linkFonte.textContent = "Defesa Civil de Porto Alegre";
+    fonte.append(linkFonte);
+    caixa.append(fonte);
+    return caixa;
   }
 
   function calcularBoundsGeoJSON(fc) {
@@ -1119,6 +1316,41 @@
       });
     }
 
+    registrarIconesDefesaCivil(alertasSubprefeiturasFC);
+    if (!map.getSource("defesa-civil-subprefeituras")) {
+      map.addSource("defesa-civil-subprefeituras", { type: "geojson", data: alertasSubprefeiturasFC });
+    } else {
+      map.getSource("defesa-civil-subprefeituras").setData(alertasSubprefeiturasFC);
+    }
+    if (!map.getLayer("defesa-civil-markers")) {
+      map.addLayer({
+        id: "defesa-civil-markers",
+        type: "symbol",
+        source: "defesa-civil-subprefeituras",
+        layout: {
+          "icon-image": ["get", "icone"],
+          "icon-size": 0.68,
+          "icon-anchor": "center",
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+        },
+      });
+    }
+
+    if (!eventosDefesaCivilRegistrados) {
+      map.on("click", "defesa-civil-markers", (evento) => {
+        const feature = evento.features?.[0];
+        if (!feature) return;
+        new maplibregl.Popup({ maxWidth: "330px" })
+          .setLngLat(feature.geometry.coordinates)
+          .setDOMContent(popupDefesaCivil(feature))
+          .addTo(map);
+      });
+      map.on("mouseenter", "defesa-civil-markers", () => { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", "defesa-civil-markers", () => { map.getCanvas().style.cursor = ""; });
+      eventosDefesaCivilRegistrados = true;
+    }
+
     atualizarVisibilidadeTerritorios();
 
     if (!eventosEstacoesRegistrados) {
@@ -1180,6 +1412,8 @@
       // Só troca os dados depois que ambas as coleções foram validadas.
       estacoesFC = colecoes.estacoes;
       territoriosFC = colecoes.territorios;
+      avisosDefesaCivil = payload.avisos_defesa_civil || null;
+      alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
       dadosEstacoesCarregados = true;
 
       if (mapaCarregado) instalarCamadasUTCI();
@@ -1189,9 +1423,10 @@
       const horario = horarioLocal(
         payload.atualizado_em || payload.gerado_em || payload.timestamp || payload.created_at
       );
+      const horarioDC = horarioLocal(avisosDefesaCivil?.verificado_em);
       atualizarIndicador(
         horario
-          ? `Estações atualizadas em ${horario} (horário de Porto Alegre).`
+          ? `Estações atualizadas em ${horario} (Porto Alegre). Defesa Civil verificada às ${horarioDC || "—"}.`
           : `Estações atualizadas: ${estacoesFC.features.length} pontos e ${territoriosFC.features.length} subprefeituras.`
       );
     } catch (erro) {
