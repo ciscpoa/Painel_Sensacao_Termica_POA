@@ -1,11 +1,12 @@
-"""Coleta das 10 estações meteorológicas de Porto Alegre (Helper Tecnologia),
-estimativa de GHI via UV observado + Erbs et al. (1982), cálculo de Tmrt e UTCI
-(reutilizando calor/indices.py) e associação espacial às 17 subprefeituras (rop.shp).
+"""Coleta das 10 estações Helper de Porto Alegre, cálculo de Tmrt/UTCI com
+radiação horária do ECMWF IFS HRES via Open-Meteo e associação às 17 subprefeituras.
+
+A radiação do Open-Meteo representa a média da hora precedente. Para manter a
+consistência temporal, o ângulo zenital é calculado no ponto médio desse intervalo.
 """
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import json
 import math
 from pathlib import Path
 from typing import Any
@@ -19,11 +20,14 @@ from . import indices
 
 FUSO_POA = ZoneInfo("America/Sao_Paulo")
 URL_API_HELPER = "https://api.helpertecnologia.com.br/dashboard/weather-monitor/public/sensors"
+URL_OPEN_METEO_IFS = "https://api.open-meteo.com/v1/ecmwf"
 CONTRACT_ID_POA = "61898029-2a65-4789-93b3-d58be1898d93"
 ALTURA_ANEMOMETRO_M = 10.0
 RUGOSIDADE_Z0_M = 0.01
+MODELO_RADIACAO = "ECMWF IFS HRES 9 km via Open-Meteo"
 
-# Estimativas cartográficas a partir dos marcadores do mapa PoaClima
+# Estimativas cartográficas a partir dos marcadores do mapa PoaClima.
+# Substituir por coordenadas GPS quando estiverem disponíveis.
 HELPER_STATIONS: dict[str, tuple[str, float, float]] = {
     "b8aa5051-0375-48fb-8f77-0e7ee1a46b38": ("GUARUJÁ", -30.15648, -51.22308),
     "e79f7137-c615-451c-9313-9d8ae29a3eba": ("ILHA DA PINTADA", -30.02788, -51.26012),
@@ -68,39 +72,7 @@ def _classificar(valor: float | None) -> tuple[str, str, str]:
     return "#74c476", "#111111", "Sem estresse térmico"
 
 
-def _decompor_erbs(ghi: float, zen_deg: float, dia_ano: int) -> tuple[float, float, float]:
-    g = max(0.0, float(ghi))
-    cos_z = math.cos(math.radians(float(zen_deg)))
-    if g <= 0.0 or cos_z <= 0.065:
-        return 0.0, g, 0.0
-    isc = 1367.0 * (1.0 + 0.033 * math.cos(2.0 * math.pi * dia_ano / 365.0))
-    kt = float(np.clip(g / max(isc * cos_z, 1e-9), 0.0, 1.2))
-    if kt <= 0.22:
-        kd = 1.0 - 0.09 * kt
-    elif kt <= 0.80:
-        kd = 0.9511 - 0.1604 * kt + 4.388 * kt**2 - 16.638 * kt**3 + 12.336 * kt**4
-    else:
-        kd = 0.165
-    kd = float(np.clip(kd, 0.0, 1.0))
-    dhi = kd * g
-    dir_h = max(0.0, g - dhi)
-    dni = min(dir_h / max(cos_z, 1e-9), isc)
-    return float(dni), float(dhi), float(dir_h)
-
-
-def _estimar_ghi_de_uv(uv_obs: float, uv_clr: float | None, zen_deg: float) -> float:
-    cos_z = math.cos(math.radians(zen_deg))
-    if cos_z <= 0.065 or uv_obs <= 0.0:
-        return 0.0
-    g_clr = max(0.0, 1098.0 * cos_z * math.exp(-0.057 / cos_z))
-    if uv_clr is not None and uv_clr > 0.2:
-        tau = float(np.clip(uv_obs / uv_clr, 0.0, 1.05))
-    else:
-        tau = float(np.clip(uv_obs / max(0.5, 11.0 * cos_z), 0.0, 1.0))
-    return g_clr * tau
-
-
-def _parse_ts(est: dict[str, Any], agora_utc: datetime) -> datetime:
+def _parse_ts(est: dict[str, Any], agora_utc: datetime) -> datetime | None:
     for k in ("updated_at", "last_update", "timestamp", "datetime", "reading_time", "created_at"):
         raw = est.get(k)
         if raw:
@@ -108,21 +80,129 @@ def _parse_ts(est: dict[str, Any], agora_utc: datetime) -> datetime:
                 dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
                 return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
             except ValueError:
-                pass
-    return agora_utc
+                continue
+    # Não inventa horário de observação se o registro da Helper não informa timestamp.
+    return agora_utc if est else None
 
 
-def coletar_estacoes_helper(uv_clear: float | None = None, timeout: int = 25) -> dict[str, Any]:
-    """Retorna FeatureCollection GeoJSON das 10 estações Helper com UTCI calculada."""
+def _parse_tempo_utc(valor: Any) -> pd.Timestamp:
+    t = pd.Timestamp(valor)
+    return t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+
+
+def _interp_nuvens(tempos: pd.DatetimeIndex, valores: list[Any], instante: pd.Timestamp) -> float | None:
+    """Interpola cloud_cover (instantâneo) para o ponto médio da hora de radiação."""
+    if not valores:
+        return None
+    nums = np.asarray([_num(v) if _num(v) is not None else np.nan for v in valores], dtype=float)
+    ok = np.isfinite(nums)
+    if not ok.any():
+        return None
+    x = tempos.asi8[ok].astype(np.float64) / 1e9
+    y = nums[ok]
+    return float(np.clip(np.interp(instante.value / 1e9, x, y), 0.0, 100.0))
+
+
+def _coletar_radiacao_ifs(timeout: int = 45) -> dict[str, dict[str, Any]]:
+    """Consulta em lote a radiação IFS HRES nas coordenadas das dez estações."""
+    ids = list(HELPER_STATIONS)
+    latitudes = [HELPER_STATIONS[sid][1] for sid in ids]
+    longitudes = [HELPER_STATIONS[sid][2] for sid in ids]
+    params = {
+        "latitude": ",".join(f"{v:.5f}" for v in latitudes),
+        "longitude": ",".join(f"{v:.5f}" for v in longitudes),
+        "hourly": ",".join((
+            "shortwave_radiation",
+            "direct_radiation",
+            "diffuse_radiation",
+            "direct_normal_irradiance",
+            "cloud_cover",
+        )),
+        "timezone": "UTC",
+        "past_days": 1,
+        "forecast_days": 1,
+        "timeformat": "iso8601",
+    }
+    resposta = requests.get(URL_OPEN_METEO_IFS, params=params, timeout=timeout)
+    resposta.raise_for_status()
+    payload = resposta.json()
+    if isinstance(payload, dict) and payload.get("error"):
+        raise RuntimeError(payload.get("reason", "Erro retornado pelo Open-Meteo IFS"))
+    locais = payload if isinstance(payload, list) else [payload]
+    if len(locais) != len(ids):
+        raise RuntimeError(
+            f"Open-Meteo retornou {len(locais)} localizações; eram esperadas {len(ids)}."
+        )
+    return dict(zip(ids, locais))
+
+
+def _selecionar_radiacao_ifs(resposta: dict[str, Any], instante_obs: datetime) -> dict[str, Any]:
+    """Seleciona a última média horária concluída até o horário da observação.
+
+    Os campos de radiação do Open-Meteo são médias da hora precedente. Se o
+    timestamp da série é 14:00 UTC, por exemplo, a média representa 13:00–14:00;
+    a geometria solar é calculada às 13:30 UTC.
+    """
+    hourly = resposta.get("hourly") or {}
+    tempos_raw = hourly.get("time") or []
+    if not tempos_raw:
+        raise ValueError("Open-Meteo não retornou a série horária de radiação.")
+    tempos = pd.DatetimeIndex([_parse_tempo_utc(t) for t in tempos_raw])
+    obs = pd.Timestamp(instante_obs)
+    obs = obs.tz_localize("UTC") if obs.tzinfo is None else obs.tz_convert("UTC")
+    candidatos = np.flatnonzero(tempos <= obs)
+    if len(candidatos) == 0:
+        raise ValueError("Não há horário de radiação IFS anterior à observação Helper.")
+    idx = int(candidatos[-1])
+    fim = tempos[idx]
+    inicio = fim - pd.Timedelta(hours=1)
+    meio = inicio + pd.Timedelta(minutes=30)
+    idade_min = (obs - fim).total_seconds() / 60.0
+    if idade_min > 150:
+        raise ValueError(f"Radiação IFS mais recente está defasada em {idade_min:.0f} minutos.")
+
+    def valor(nome: str) -> float:
+        serie = hourly.get(nome)
+        if serie is None or idx >= len(serie):
+            raise ValueError(f"Variável {nome} ausente na resposta do Open-Meteo.")
+        n = _num(serie[idx])
+        if n is None:
+            raise ValueError(f"Valor inválido de {nome} para {fim.isoformat()}.")
+        return max(0.0, n)
+
+    nuvens = _interp_nuvens(tempos, hourly.get("cloud_cover") or [], meio)
+    return {
+        "ghi_wm2": valor("shortwave_radiation"),
+        "direta_h_wm2": valor("direct_radiation"),
+        "dhi_wm2": valor("diffuse_radiation"),
+        "dni_wm2": valor("direct_normal_irradiance"),
+        "cloud_cover_pct": nuvens,
+        "valid_time": fim,
+        "period_start": inicio,
+        "period_midpoint": meio,
+        "age_minutes": round(idade_min, 1),
+    }
+
+
+def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
+    """Retorna FeatureCollection GeoJSON com Tmrt/UTCI usando radiação ECMWF IFS HRES."""
     agora_utc = datetime.now(timezone.utc)
     r = requests.get(URL_API_HELPER, timeout=timeout)
     r.raise_for_status()
     body = r.json().get("body", [])
 
-    por_id = {}
+    por_id: dict[str, dict[str, Any]] = {}
     for est in body:
         if est.get("contract_id") == CONTRACT_ID_POA and est.get("station_id") in HELPER_STATIONS:
             por_id[est["station_id"]] = est
+
+    # Uma única consulta em lote cobre as dez coordenadas.
+    try:
+        radiacao_por_id = _coletar_radiacao_ifs(timeout=timeout)
+        erro_radiacao = None
+    except Exception as erro:
+        radiacao_por_id = {}
+        erro_radiacao = str(erro)
 
     features = []
     for sid, (nome_padrao, lat, lon) in HELPER_STATIONS.items():
@@ -133,68 +213,102 @@ def coletar_estacoes_helper(uv_clear: float | None = None, timeout: int = 25) ->
             for s in (est.get("readings") or [])
             if isinstance(s, dict) and s.get("sensor_type")
         }
-        ta, ur = _num(sens.get("temperature")), _num(sens.get("humidity"))
-        vento, uv = _num(sens.get("wind_speed")), _num(sens.get("solar_radiation"))
-        chuva, dir_v = _num(sens.get("accumulated_rain")), _num(sens.get("wind_direction"))
-        dt_obs = _parse_ts(est, agora_utc) if est else None
+        ta = _num(sens.get("temperature"))
+        ur = _num(sens.get("humidity"))
+        vento = _num(sens.get("wind_speed"))
+        chuva = _num(sens.get("accumulated_rain"))
+        dir_v = _num(sens.get("wind_direction"))
+        uv = _num(sens.get("solar_radiation"))  # Mantido apenas como diagnóstico; não entra na Tmrt.
+        dt_obs = _parse_ts(est, agora_utc)
 
-        ghi = dni = dhi = tmrt_val = utci_val = None
+        rad = None
+        ghi = dni = dhi = dir_h = nuvens = zen = tmrt_val = utci_val = None
         status = "Sem leitura disponível"
+        detalhe_erro = None
 
-        if None not in (ta, ur, vento, uv) and dt_obs is not None:
-            if -50.0 <= ta <= 60.0 and 0.0 <= ur <= 100.0 and 0.0 <= vento <= 75.0 and uv >= 0.0:
-                idx_t = pd.DatetimeIndex([pd.Timestamp(dt_obs)])
-                zen = float(np.asarray(indices.zenite_solar(idx_t, lat, lon)).reshape(-1)[0])
-                ghi = _estimar_ghi_de_uv(uv, uv_clear, zen)
-                dni, dhi, dir_h = _decompor_erbs(ghi, zen, dt_obs.timetuple().tm_yday)
-                tmrt_val = float(np.asarray(indices.tmrt_era5(ta, dni, dhi, dir_h, zen, ur=ur)).reshape(-1)[0])
-                v_10 = vento
-                if ALTURA_ANEMOMETRO_M != 10.0 and ALTURA_ANEMOMETRO_M > RUGOSIDADE_Z0_M:
-                    v_10 *= math.log(10.0 / RUGOSIDADE_Z0_M) / math.log(ALTURA_ANEMOMETRO_M / RUGOSIDADE_Z0_M)
-                utci_val = float(np.asarray(indices.utci(ta, tmrt_val, v_10, ur)).reshape(-1)[0])
-                status = "Calculado (UV Helper + Erbs + Tmrt + UTCI)"
+        if est and None not in (ta, ur, vento) and dt_obs is not None:
+            if not (-50.0 <= ta <= 60.0 and 0.0 <= ur <= 100.0 and 0.0 <= vento <= 75.0):
+                status = "Leitura Helper fora da faixa física"
+            elif erro_radiacao:
+                status = "Radiação IFS indisponível"
+                detalhe_erro = erro_radiacao[:240]
             else:
-                status = "Leitura fora da faixa física"
+                try:
+                    rad = _selecionar_radiacao_ifs(radiacao_por_id[sid], dt_obs)
+                    ghi = rad["ghi_wm2"]
+                    dir_h = rad["direta_h_wm2"]
+                    dhi = rad["dhi_wm2"]
+                    dni = rad["dni_wm2"]
+                    nuvens = rad["cloud_cover_pct"]
+                    if nuvens is None:
+                        raise ValueError("Cobertura de nuvens indisponível para a hora analisada.")
+
+                    # A radiação é média do intervalo anterior; usa-se o ponto médio.
+                    instante_solar = pd.DatetimeIndex([rad["period_midpoint"]])
+                    zen = float(np.asarray(indices.zenite_solar(instante_solar, lat, lon)).reshape(-1)[0])
+                    tmrt_val = float(np.asarray(indices.tmrt_era5(
+                        ta, dni, dhi, dir_h, zen, ur=ur, cobertura_nuvens=nuvens
+                    )).reshape(-1)[0])
+                    v_10 = vento
+                    if ALTURA_ANEMOMETRO_M != 10.0 and ALTURA_ANEMOMETRO_M > RUGOSIDADE_Z0_M:
+                        v_10 *= math.log(10.0 / RUGOSIDADE_Z0_M) / math.log(ALTURA_ANEMOMETRO_M / RUGOSIDADE_Z0_M)
+                    utci_val = float(np.asarray(indices.utci(ta, tmrt_val, v_10, ur)).reshape(-1)[0])
+                    status = "Calculado (Helper + IFS HRES + Tmrt ERA5-HEAT + UTCI)"
+                except Exception as erro:
+                    status = "Falha no cálculo com radiação IFS"
+                    detalhe_erro = str(erro)[:240]
         elif est:
-            status = "Leitura incompleta de sensores"
+            status = "Leitura incompleta de sensores Helper"
 
         cor, fg, faixa = _classificar(utci_val)
+        props = {
+            "station_id": sid,
+            "estacao": nome,
+            "ta_c": ta,
+            "ur_pct": ur,
+            "vento_ms": vento,
+            "dir_vento": dir_v,
+            "uv_helper_diagnostico": uv,
+            "ghi_wm2": round(ghi, 1) if ghi is not None else None,
+            "rad_direta_horizontal_wm2": round(dir_h, 1) if dir_h is not None else None,
+            "dhi_wm2": round(dhi, 1) if dhi is not None else None,
+            "dni_wm2": round(dni, 1) if dni is not None else None,
+            "cloud_cover_pct": round(nuvens, 1) if nuvens is not None else None,
+            "zenite_graus": round(zen, 2) if zen is not None else None,
+            "modelo_radiacao": MODELO_RADIACAO,
+            "rad_period_start_utc": rad["period_start"].isoformat() if rad else None,
+            "rad_period_end_utc": rad["valid_time"].isoformat() if rad else None,
+            "rad_period_midpoint_utc": rad["period_midpoint"].isoformat() if rad else None,
+            "rad_age_minutes": rad["age_minutes"] if rad else None,
+            "chuva_mm": chuva,
+            "tmrt_c": round(tmrt_val, 1) if tmrt_val is not None else None,
+            "utci_c": round(utci_val, 1) if utci_val is not None else None,
+            "faixa": faixa,
+            "cor": cor,
+            "fg": fg,
+            "observed_at_utc": dt_obs.isoformat() if dt_obs else None,
+            "observed_at_local": dt_obs.astimezone(FUSO_POA).strftime("%d/%m/%Y %H:%M") if dt_obs else None,
+            "status": status,
+            "detalhe_erro": detalhe_erro,
+        }
         features.append({
             "type": "Feature",
             "geometry": {"type": "Point", "coordinates": [lon, lat]},
-            "properties": {
-                "station_id": sid,
-                "estacao": nome,
-                "ta_c": ta,
-                "ur_pct": ur,
-                "vento_ms": vento,
-                "dir_vento": dir_v,
-                "uv": uv,
-                "ghi_wm2": round(ghi, 1) if ghi is not None else None,
-                "chuva_mm": chuva,
-                "tmrt_c": round(tmrt_val, 1) if tmrt_val is not None else None,
-                "utci_c": round(utci_val, 1) if utci_val is not None else None,
-                "faixa": faixa,
-                "cor": cor,
-                "fg": fg,
-                "observed_at_local": dt_obs.astimezone(FUSO_POA).strftime("%d/%m %H:%M") if dt_obs else None,
-                "status": status,
-            },
+            "properties": props,
         })
 
     return {"type": "FeatureCollection", "features": features}
 
 
 def atribuir_territorios(caminho_shp: Path, estacoes_fc: dict[str, Any]) -> dict[str, Any] | None:
-    """Dissolve rop.shp em 17 subprefeituras e atribui a UTCI pela estação interna ou mais próxima."""
+    """Dissolve rop.shp em 17 subprefeituras e atribui UTCI pela estação interna ou mais próxima."""
     if not caminho_shp.exists():
         return None
     import geopandas as gpd
     import pyogrio
     from shapely.geometry import Point, mapping
 
-    # O repositório mantém .shp/.dbf/.prj, mas pode não conter o índice .shx.
-    # O GDAL consegue reconstruir o .shx a partir do .shp durante a leitura.
+    # Reconstrói o índice .shx se o repositório ou o pacote não o contiver.
     pyogrio.set_gdal_config_options({"SHAPE_RESTORE_SHX": "YES"})
     gdf = gpd.read_file(caminho_shp, engine="pyogrio")
     if gdf.empty or gdf.crs is None:
@@ -245,6 +359,7 @@ def atribuir_territorios(caminho_shp: Path, estacoes_fc: dict[str, Any]) -> dict
             "type": "Feature",
             "geometry": mapping(gdf_ll.geometry.iloc[idx]),
             "properties": {
+                "NUM": int(area.get("NUM")) if pd.notna(area.get("NUM")) else None,
                 "NOME": str(area.get("NOME") or "Subprefeitura"),
                 "utci_c": round(utci_area, 1) if utci_area is not None else None,
                 "utci_cor": cor,
