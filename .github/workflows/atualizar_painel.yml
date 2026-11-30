@@ -3,7 +3,8 @@ name: Atualizar painel de sensação térmica
 
 on:
   schedule:
-    - cron: "7,22,37,52 * * * *"  # estações e alertas regionais
+    # Minutos deslocados para evitar o início exato da hora e reativar a agenda.
+    - cron: "8,23,38,53 * * * *"  # estações e alertas regionais
     - cron: "10 */3 * * *"        # previsão meteorológica
   workflow_dispatch:
   push:
@@ -14,15 +15,13 @@ permissions:
   pages: write
   id-token: write
 
-# Serializa todos os deploys do Pages deste repositório.
-concurrency:
-  group: pages-${{ github.repository }}
-  cancel-in-progress: false
-
 jobs:
   gerar:
-    # O próprio robô grava os dados gerados no branch. Não iniciar outro ciclo
-    # para esses commits: isso evita uma cadeia de execuções e pushes concorrentes.
+    # Separa schedule de push/manual para que um commit de interface não
+    # substitua uma execução de estações que esteja aguardando na fila.
+    concurrency:
+      group: gerar-${{ github.repository }}-${{ github.event.schedule || github.event_name }}
+      cancel-in-progress: false
     if: ${{ github.event_name != 'push' || github.actor != 'github-actions[bot]' }}
     runs-on: ubuntu-latest
     steps:
@@ -49,12 +48,15 @@ jobs:
 
       - name: Atualizar estações Helper + UTCI + alertas regionais POA Clima
         id: estacoes
-        if: ${{ github.event_name != 'schedule' || github.event.schedule == '7,22,37,52 * * * *' }}
+        if: ${{ github.event_name != 'schedule' || github.event.schedule == '8,23,38,53 * * * *' }}
         continue-on-error: true
         run: python atualizar_estacoes.py
 
+      - name: Registrar falha na atualização das estações
+        if: ${{ steps.estacoes.outcome == 'failure' }}
+        run: echo "A coleta das estações falhou. O arquivo JSON anterior foi preservado; consulte os diagnósticos acima para identificar a causa por estação."
+
       # Um único commit agrega os resultados disponíveis nesta execução.
-      # O rebase/retry integra alterações manuais feitas enquanto o job rodava.
       - name: Persistir arquivos gerados
         if: ${{ steps.previsao.outcome == 'success' || steps.estacoes.outcome == 'success' }}
         shell: bash
@@ -98,6 +100,10 @@ jobs:
 
   publicar:
     needs: gerar
+    # Serializa somente a publicação do Pages; as coletas não se cancelam entre si.
+    concurrency:
+      group: pages-${{ github.repository }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment:
       name: github-pages
