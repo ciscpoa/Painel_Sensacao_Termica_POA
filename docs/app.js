@@ -1431,7 +1431,7 @@
         caixa.setAttribute("aria-label", "Legenda dos avisos da Defesa Civil");
         caixa.style.cssText = "margin:0 0 12px 12px;padding:10px 12px;max-width:210px;border-radius:8px;background:rgba(15,30,45,.88);color:#fff;font:12px/1.35 Arial,sans-serif;box-shadow:0 1px 5px rgba(0,0,0,.35)";
         const titulo = document.createElement("strong");
-        titulo.textContent = "Alertas da Defesa Civil";
+        titulo.textContent = "Nível de alertas da Defesa Civil";
         titulo.style.display = "block";
         titulo.style.marginBottom = "6px";
         caixa.append(titulo);
@@ -1875,7 +1875,7 @@
         : "Alertas da Defesa Civil de Porto Alegre: ";
       atualizarIndicador(
         horario
-          ? `Estações Meteorológicas atualizadas em ${horario} (Porto Alegre). ${textoDC}`
+          ? `Estações Meteorológicas atualizadas em ${horario}. ${textoDC}`
           : `Estações Meteorológicas: ${estacoesFC.features.length} pontos atualizados. ${textoDC}`
       );
     } catch (erro) {
