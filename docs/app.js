@@ -865,6 +865,25 @@
   const ESTILO_RUAS = "https://tiles.openfreemap.org/styles/liberty";
   const URL_SATELITE = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 
+  // Corrige explicitamente o contraste dos popups em tema escuro e claro.
+  if (!document.getElementById("popup-legivel-estilo")) {
+    const estiloPopup = document.createElement("style");
+    estiloPopup.id = "popup-legivel-estilo";
+    estiloPopup.textContent = `
+      .maplibregl-popup.popup-legivel .maplibregl-popup-content {
+        color: #111827 !important; background: #ffffff !important;
+        font: 14px/1.5 Arial, sans-serif !important;
+      }
+      .maplibregl-popup.popup-legivel .maplibregl-popup-content * {
+        color: #111827 !important;
+      }
+      .maplibregl-popup.popup-legivel .maplibregl-popup-content a {
+        color: #006d77 !important; text-decoration: underline;
+      }
+    `;
+    document.head.append(estiloPopup);
+  }
+
   const map = new maplibregl.Map({
     container: "mapa-utci",
     style: ESTILO_RUAS,
@@ -914,60 +933,72 @@
     }).format(data);
   }
 
+  // Níveis publicados pela API regional do POA Clima.
   const CORES_DEFESA_CIVIL = {
-    sem_aviso: { cor: "#22c55e", texto: "#ffffff", formato: "circulo" },
-    amarelo: { cor: "#facc15", texto: "#172033", formato: "triangulo" },
-    laranja: { cor: "#f97316", texto: "#ffffff", formato: "triangulo" },
-    vermelho: { cor: "#e11d48", texto: "#ffffff", formato: "triangulo" },
-    indefinido: { cor: "#64748b", texto: "#ffffff", formato: "triangulo" },
+    sem_aviso: { cor: "#22c55e", texto: "#ffffff", formato: "circulo", rotulo: "Sem risco (monitoramento)" },
+    amarelo: { cor: "#facc15", texto: "#172033", formato: "triangulo", rotulo: "Aviso de atenção" },
+    laranja: { cor: "#f97316", texto: "#ffffff", formato: "triangulo", rotulo: "Alerta de risco alto" },
+    vermelho: { cor: "#e11d48", texto: "#ffffff", formato: "triangulo", rotulo: "Alerta de risco muito alto" },
+    roxo: { cor: "#a855f7", texto: "#ffffff", formato: "triangulo", rotulo: "Alerta de risco extremo" },
+    indefinido: { cor: "#64748b", texto: "#ffffff", formato: "triangulo", rotulo: "Consulta não validada" },
   };
-  const ORDEM_SEVERIDADE_DC = { amarelo: 1, laranja: 2, vermelho: 3 };
-
-  function nivelAvisoDefesaCivil(aviso) {
-    const cor = String(aviso?.cor_declarada || "").toLowerCase();
-    if (cor.startsWith("amarel")) return "amarelo";
-    if (cor.startsWith("laranja")) return "laranja";
-    if (cor.startsWith("vermelh")) return "vermelho";
-    return null;
-  }
+  const ESTADO_POR_CRITICALITY = {
+    noRisk: "sem_aviso",
+    attention_notice: "amarelo",
+    high_risk: "laranja",
+    very_high_risk: "vermelho",
+    extreme_risk: "roxo",
+  };
 
   function construirAlertasSubprefeituras(fcTerritorios, dadosDC) {
     if (!ehFeatureCollection(fcTerritorios)) return geojsonVazio;
-    const consultaValida = Boolean(dadosDC?.consultado && dadosDC?.estrutura_ok);
-    const avisos = consultaValida && Array.isArray(dadosDC.vigentes) ? dadosDC.vigentes : [];
-    const niveis = avisos.map(nivelAvisoDefesaCivil).filter(Boolean);
-    const nivelMaisAlto = niveis.sort(
-      (a, b) => ORDEM_SEVERIDADE_DC[b] - ORDEM_SEVERIDADE_DC[a]
-    )[0];
-    const estado = !consultaValida ? "indefinido" : (!avisos.length ? "sem_aviso" : (nivelMaisAlto || "indefinido"));
-    const estilo = CORES_DEFESA_CIVIL[estado] || CORES_DEFESA_CIVIL.indefinido;
+
+    // O aplicativo oficial publica exatamente 17 registros e identifica cada
+    // região por `order`. Esse identificador corresponde ao NUM do rop.shp.
+    const regioes = Array.isArray(dadosDC?.regioes) ? dadosDC.regioes : [];
+    const porNumero = new Map(regioes.map((regiao) => [Number(regiao.NUM), regiao]));
+    const consultaValida = Boolean(
+      dadosDC?.consultado && dadosDC?.estrutura_ok && regioes.length === 17 && porNumero.size === 17
+    );
 
     const features = fcTerritorios.features.map((territorio) => {
       const props = territorio.properties || {};
       const coordenada = props.ponto_mapa;
       if (!Array.isArray(coordenada) || coordenada.length < 2 ||
           !Number.isFinite(Number(coordenada[0])) || !Number.isFinite(Number(coordenada[1]))) return null;
+
       const numero = Number(props.NUM);
       const id = Number.isFinite(numero) ? numero : 0;
+      const regiao = porNumero.get(id);
+      const alerta = regiao?.alerta && typeof regiao.alerta === "object" ? regiao.alerta : null;
+      let estado = "indefinido";
+      if (consultaValida && regiao) {
+        estado = ESTADO_POR_CRITICALITY[regiao.criticality] || "indefinido";
+        if (!alerta && regiao.criticality === "noRisk") estado = "sem_aviso";
+      }
+      const estilo = CORES_DEFESA_CIVIL[estado] || CORES_DEFESA_CIVIL.indefinido;
       const icon = `dc-subpref-${id}-${estado}`;
+
       return {
         type: "Feature",
         geometry: { type: "Point", coordinates: [Number(coordenada[0]), Number(coordenada[1])] },
         properties: {
           NUM: id,
-          NOME: String(props.NOME || "Subprefeitura"),
+          NOME: String(props.NOME || regiao?.NOME_POACLIMA || "Subprefeitura"),
+          NOME_POACLIMA: String(regiao?.NOME_POACLIMA || ""),
           estado,
+          rotulo_estado: regiao?.rotulo || estilo.rotulo,
           icone: icon,
           cor: estilo.cor,
           texto_cor: estilo.texto,
           formato: estilo.formato,
-          avisos_json: JSON.stringify(avisos),
-          total_avisos: avisos.length,
+          alerta_json: JSON.stringify(alerta),
           consultado: consultaValida,
-          fonte: dadosDC?.fonte || "Defesa Civil de Porto Alegre",
-          url_fonte: dadosDC?.url || "https://prefeitura.poa.br/defesa-civil/avisos-e-alertas",
+          estado_publicacao: dadosDC?.estado_publicacao || "nao_validado",
           verificado_em: dadosDC?.verificado_em || "",
-          observacao: dadosDC?.observacao || "",
+          erro_ultima_tentativa: dadosDC?.erro_ultima_tentativa || dadosDC?.erro || "",
+          fonte: dadosDC?.fonte || "POA Clima / Defesa Civil de Porto Alegre",
+          url_fonte: dadosDC?.url || "https://prefeitura.poa.br/poaclima/",
         },
       };
     }).filter(Boolean);
@@ -986,11 +1017,12 @@
         titulo.style.marginBottom = "6px";
         caixa.append(titulo);
         const itens = [
-          ["#22c55e", "Sem aviso recente"],
-          ["#facc15", "Amarelo · atenção"],
+          ["#22c55e", "Normal · sem risco"],
+          ["#facc15", "Amarelo · aviso de atenção"],
           ["#f97316", "Laranja · risco alto"],
           ["#e11d48", "Vermelho · risco muito alto"],
-          ["#64748b", "Não validado / cor não declarada"],
+          ["#a855f7", "Roxo · risco extremo"],
+          ["#64748b", "Cinza · consulta não validada"],
         ];
         itens.forEach(([cor, rotulo]) => {
           const linha = document.createElement("div");
@@ -1051,57 +1083,103 @@
     }
   }
 
+  function formatarVigenciaDC(valor) {
+    if (!valor) return "não informada";
+    const data = new Date(valor);
+    if (Number.isNaN(data.getTime())) return String(valor);
+    return new Intl.DateTimeFormat("pt-BR", {
+      timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit",
+      year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).format(data);
+  }
+
   function popupDefesaCivil(feature) {
     const p = feature.properties || {};
     const caixa = document.createElement("div");
+    caixa.className = "popup-conteudo-legivel";
+    caixa.style.cssText = "color:#111827 !important;background:#fff;font:14px/1.5 Arial,sans-serif;min-width:220px;max-width:300px";
+
     const titulo = document.createElement("strong");
+    titulo.style.cssText = "display:block;color:#111827 !important;font-size:15px;margin-bottom:7px";
     titulo.textContent = `${p.NUM ? `${p.NUM}. ` : ""}${p.NOME || "Subprefeitura"}`;
     caixa.append(titulo);
 
-    if (p.estado === "sem_aviso") {
+    let alerta = null;
+    try { alerta = JSON.parse(p.alerta_json || "null"); } catch (_) { alerta = null; }
+
+    if (p.estado === "indefinido") {
       const texto = document.createElement("p");
-      texto.textContent = "Nenhum aviso recente foi identificado na janela operacional de publicação adotada pelo coletor.";
+      texto.style.color = "#111827";
+      texto.textContent = "Não foi possível validar os alertas regionais neste ciclo. A ausência de cor não deve ser interpretada como ausência de risco.";
       caixa.append(texto);
-    } else if (p.estado === "indefinido") {
+      if (alerta) {
+        const detalhe = document.createElement("p");
+        detalhe.style.color = "#111827";
+        detalhe.textContent = `Última leitura conhecida: ${p.rotulo_estado || "alerta regional"}. Vigência até ${formatarVigenciaDC(alerta.fim)}.`;
+        caixa.append(detalhe);
+      }
+      if (p.erro_ultima_tentativa) {
+        const erro = document.createElement("small");
+        erro.style.color = "#374151";
+        erro.textContent = `Falha na última consulta: ${p.erro_ultima_tentativa}`;
+        caixa.append(erro);
+      }
+    } else if (p.estado === "sem_aviso" || !alerta) {
       const texto = document.createElement("p");
-      texto.textContent = "Não foi possível validar a página da Defesa Civil. A ausência de marcador de risco não significa ausência de aviso.";
+      texto.style.color = "#111827";
+      texto.textContent = "Sem alerta ativo ou futuro publicado para esta subprefeitura no POA Clima.";
       caixa.append(texto);
     } else {
-      let avisos = [];
-      try { avisos = JSON.parse(p.avisos_json || "[]"); } catch (_) { avisos = []; }
-      avisos.forEach((aviso) => {
-        const bloco = document.createElement("p");
-        const nome = document.createElement("strong");
-        nome.textContent = aviso.titulo || "Aviso da Defesa Civil";
-        const data = document.createElement("span");
-        data.textContent = ` — publicado em ${aviso.data_br || aviso.data || "data não informada"}`;
-        bloco.append(nome, data);
-        if (aviso.cor_declarada) {
-          const cor = document.createElement("span");
-          cor.textContent = ` · cor declarada: ${aviso.cor_declarada}`;
-          bloco.append(cor);
-        }
-        if (aviso.url) {
-          const link = document.createElement("a");
-          link.href = aviso.url;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          link.textContent = " Abrir aviso";
-          bloco.append(link);
-        }
-        caixa.append(bloco);
-      });
+      const nivel = document.createElement("p");
+      nivel.style.cssText = "color:#111827;font-weight:700;margin:5px 0";
+      nivel.textContent = p.rotulo_estado || "Alerta da Defesa Civil";
+      caixa.append(nivel);
+
+      if (Array.isArray(alerta.tipos) && alerta.tipos.length) {
+        const tipos = document.createElement("p");
+        tipos.style.color = "#111827";
+        tipos.textContent = `Tipo(s): ${alerta.tipos.join(", ")}`;
+        caixa.append(tipos);
+      }
+      const vigencia = document.createElement("p");
+      vigencia.style.color = "#111827";
+      vigencia.textContent = `Vigência: ${formatarVigenciaDC(alerta.inicio)} → ${formatarVigenciaDC(alerta.fim)}`;
+      caixa.append(vigencia);
+
+      if (alerta.ativo_agora === true) {
+        const ativo = document.createElement("p");
+        ativo.style.cssText = "color:#111827;font-weight:700";
+        ativo.textContent = "Alerta vigente neste momento.";
+        caixa.append(ativo);
+      } else if (alerta.futuro === true) {
+        const futuro = document.createElement("p");
+        futuro.style.cssText = "color:#111827;font-weight:700";
+        futuro.textContent = "Alerta programado para iniciar na vigência informada.";
+        caixa.append(futuro);
+      }
+
+      if (alerta.descricao) {
+        const descricao = document.createElement("p");
+        descricao.style.cssText = "color:#111827;white-space:normal";
+        descricao.textContent = alerta.descricao;
+        caixa.append(descricao);
+      }
+      if (alerta.fuso_assumido) {
+        const notaFuso = document.createElement("small");
+        notaFuso.style.color = "#374151";
+        notaFuso.textContent = "A fonte não informou fuso horário; foi adotado America/Sao_Paulo.";
+        caixa.append(notaFuso);
+      }
     }
 
-    const nota = document.createElement("small");
-    nota.textContent = "O coletor municipal não informa recorte por subprefeitura nem vigência horária. O mesmo aviso municipal é representado nos 17 territórios; a janela operacional considera a data de publicação de hoje/ontem e avisos futuros.";
-    caixa.append(nota);
     const fonte = document.createElement("p");
+    fonte.style.cssText = "margin:9px 0 0;color:#111827";
     const linkFonte = document.createElement("a");
-    linkFonte.href = p.url_fonte || "https://prefeitura.poa.br/defesa-civil/avisos-e-alertas";
+    linkFonte.href = p.url_fonte || "https://prefeitura.poa.br/poaclima/";
     linkFonte.target = "_blank";
     linkFonte.rel = "noopener noreferrer";
-    linkFonte.textContent = "Defesa Civil de Porto Alegre";
+    linkFonte.textContent = "Abrir POA Clima / Defesa Civil";
+    linkFonte.style.cssText = "color:#006d77 !important;text-decoration:underline";
     fonte.append(linkFonte);
     caixa.append(fonte);
     return caixa;
@@ -1341,7 +1419,7 @@
       map.on("click", "defesa-civil-markers", (evento) => {
         const feature = evento.features?.[0];
         if (!feature) return;
-        new maplibregl.Popup({ maxWidth: "330px" })
+        new maplibregl.Popup({ maxWidth: "330px", className: "popup-legivel" })
           .setLngLat(feature.geometry.coordinates)
           .setDOMContent(popupDefesaCivil(feature))
           .addTo(map);
@@ -1361,14 +1439,18 @@
         estacaoSelecionada = p;
         renderSensacao();
         const conteudo = document.createElement("div");
+        conteudo.style.cssText = "color:#111827 !important;background:#fff;font:14px/1.5 Arial,sans-serif";
         const titulo = document.createElement("strong");
+        titulo.style.color = "#111827";
         titulo.textContent = p.estacao || "Estação Helper";
         const linha1 = document.createElement("div");
+        linha1.style.color = "#111827";
         linha1.textContent = `UTCI: ${p.utci_c ?? "—"} °C (${p.faixa ?? "faixa não informada"})`;
         const linha2 = document.createElement("div");
+        linha2.style.color = "#111827";
         linha2.textContent = `Ta: ${p.ta_c ?? "—"} °C · UR: ${p.ur_pct ?? "—"}%`;
         conteudo.append(titulo, linha1, linha2);
-        new maplibregl.Popup({ maxWidth: "260px" })
+        new maplibregl.Popup({ maxWidth: "260px", className: "popup-legivel" })
           .setLngLat(feature.geometry.coordinates)
           .setDOMContent(conteudo)
           .addTo(map);
@@ -1412,7 +1494,7 @@
       // Só troca os dados depois que ambas as coleções foram validadas.
       estacoesFC = colecoes.estacoes;
       territoriosFC = colecoes.territorios;
-      avisosDefesaCivil = payload.avisos_defesa_civil || null;
+      avisosDefesaCivil = payload.alertas_defesa_civil || null;
       alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
       dadosEstacoesCarregados = true;
 
@@ -1424,9 +1506,12 @@
         payload.atualizado_em || payload.gerado_em || payload.timestamp || payload.created_at
       );
       const horarioDC = horarioLocal(avisosDefesaCivil?.verificado_em);
+      const estadoDC = avisosDefesaCivil?.consultado && avisosDefesaCivil?.estrutura_ok
+        ? "alertas regionais validados"
+        : "alertas regionais não validados (marcadores em cinza)";
       atualizarIndicador(
         horario
-          ? `Estações atualizadas em ${horario} (Porto Alegre). Defesa Civil verificada às ${horarioDC || "—"}.`
+          ? `Estações atualizadas em ${horario} (Porto Alegre). POA Clima: ${estadoDC}${horarioDC ? ` às ${horarioDC}` : ""}.`
           : `Estações atualizadas: ${estacoesFC.features.length} pontos e ${territoriosFC.features.length} subprefeituras.`
       );
     } catch (erro) {
