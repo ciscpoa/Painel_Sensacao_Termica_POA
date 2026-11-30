@@ -57,11 +57,7 @@ def adicionar_pontos_representativos(territorios_fc: dict) -> None:
 
 
 def obter_alertas_com_fallback(anteriores: dict, agora: datetime) -> dict:
-    """Usa a leitura atual; em falha, preserva a anterior como NÃO VALIDADA.
-
-    A interface pinta os 17 marcadores em cinza quando não há validação atual.
-    Isso evita transformar falha de API em falso "sem risco".
-    """
+    """Em falha, preserva a leitura anterior como NÃO VALIDADA."""
     novo = coletar_alertas_defesa_civil(agora=agora)
     if novo.get("consultado") and novo.get("estrutura_ok") and len(novo.get("regioes", [])) == 17:
         return novo
@@ -78,6 +74,24 @@ def obter_alertas_com_fallback(anteriores: dict, agora: datetime) -> dict:
     return novo
 
 
+def imprimir_diagnostico_estacoes(features: list[dict]) -> None:
+    """Expõe, no log do Actions, por que cada estação ficou sem UTCI."""
+    print("[Diagnóstico UTCI] Detalhes das estações sem índice válido:")
+    for feature in features:
+        props = feature.get("properties", {})
+        if props.get("utci_c") is not None:
+            continue
+        print(
+            "[Diagnóstico UTCI] "
+            f"{props.get('estacao', 'Estação sem nome')}: "
+            f"status={props.get('status', 'não informado')}; "
+            f"Ta={props.get('ta_c')}; UR={props.get('ur_pct')}; "
+            f"vento={props.get('vento_ms')} m/s; "
+            f"rad_age={props.get('rad_age_minutes')} min; "
+            f"erro={props.get('detalhe_erro') or 'não informado'}"
+        )
+
+
 def main() -> None:
     agora = datetime.now(FUSO_POA)
     anteriores = carregar_arquivo_anterior()
@@ -92,8 +106,10 @@ def main() -> None:
             f"A Helper retornou {len(features)} estações; esperadas {len(estacoes.HELPER_STATIONS)}."
         )
     if len(validas) < MIN_ESTACOES_VALIDAS:
+        imprimir_diagnostico_estacoes(features)
         raise RuntimeError(
-            f"Somente {len(validas)} estações possuem UTCI válido; mínimo: {MIN_ESTACOES_VALIDAS}."
+            f"Somente {len(validas)} estações possuem UTCI válido; mínimo: {MIN_ESTACOES_VALIDAS}. "
+            "O JSON anterior foi preservado para não publicar dados incompletos."
         )
 
     territorios_fc = estacoes.atribuir_territorios(SHAPEFILE, estacoes_fc)
