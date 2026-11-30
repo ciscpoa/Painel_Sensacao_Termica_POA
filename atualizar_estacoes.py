@@ -57,7 +57,11 @@ def adicionar_pontos_representativos(territorios_fc: dict) -> None:
 
 
 def obter_alertas_com_fallback(anteriores: dict, agora: datetime) -> dict:
-    """Em falha, preserva a leitura anterior como NÃO VALIDADA."""
+    """Usa a leitura atual; em falha, preserva a anterior como NÃO VALIDADA.
+
+    A interface pinta os 17 marcadores em cinza quando não há validação atual.
+    Isso evita transformar falha de API em falso "sem risco".
+    """
     novo = coletar_alertas_defesa_civil(agora=agora)
     if novo.get("consultado") and novo.get("estrutura_ok") and len(novo.get("regioes", [])) == 17:
         return novo
@@ -74,24 +78,6 @@ def obter_alertas_com_fallback(anteriores: dict, agora: datetime) -> dict:
     return novo
 
 
-def imprimir_diagnostico_estacoes(features: list[dict]) -> None:
-    """Expõe, no log do Actions, por que cada estação ficou sem UTCI."""
-    print("[Diagnóstico UTCI] Detalhes das estações sem índice válido:")
-    for feature in features:
-        props = feature.get("properties", {})
-        if props.get("utci_c") is not None:
-            continue
-        print(
-            "[Diagnóstico UTCI] "
-            f"{props.get('estacao', 'Estação sem nome')}: "
-            f"status={props.get('status', 'não informado')}; "
-            f"Ta={props.get('ta_c')}; UR={props.get('ur_pct')}; "
-            f"vento={props.get('vento_ms')} m/s; "
-            f"rad_age={props.get('rad_age_minutes')} min; "
-            f"erro={props.get('detalhe_erro') or 'não informado'}"
-        )
-
-
 def main() -> None:
     agora = datetime.now(FUSO_POA)
     anteriores = carregar_arquivo_anterior()
@@ -106,10 +92,21 @@ def main() -> None:
             f"A Helper retornou {len(features)} estações; esperadas {len(estacoes.HELPER_STATIONS)}."
         )
     if len(validas) < MIN_ESTACOES_VALIDAS:
-        imprimir_diagnostico_estacoes(features)
+        # Mostra a causa estação a estação no log do GitHub Actions.
+        for feature in features:
+            props = feature.get("properties", {})
+            if props.get("utci_c") is None:
+                print(
+                    "[UTCI inválida] "
+                    f"{props.get('estacao', props.get('station_id', 'sem nome'))}: "
+                    f"status={props.get('status')}; "
+                    f"erro={props.get('detalhe_erro')}; "
+                    f"temperatura={props.get('ta_c')}; umidade={props.get('ur_pct')}; "
+                    f"vento={props.get('vento_ms')}; "
+                    f"idade_GOES_min={props.get('rad_age_minutes')}"
+                )
         raise RuntimeError(
-            f"Somente {len(validas)} estações possuem UTCI válido; mínimo: {MIN_ESTACOES_VALIDAS}. "
-            "O JSON anterior foi preservado para não publicar dados incompletos."
+            f"Somente {len(validas)} estações possuem UTCI válido; mínimo: {MIN_ESTACOES_VALIDAS}."
         )
 
     territorios_fc = estacoes.atribuir_territorios(SHAPEFILE, estacoes_fc)
@@ -132,8 +129,16 @@ def main() -> None:
         "atualizado_em_utc": agora.astimezone(ZoneInfo("UTC")).isoformat(timespec="seconds"),
         "frequencia_programada_minutos": 15,
         "modelo_radiacao": estacoes.MODELO_RADIACAO,
+        "fonte_cobertura_nuvens_tmrt": estacoes.MODELO_COBERTURA_NUVENS,
+        "resolucao_radiacao": (
+            f"GOES-19 nativo a cada {estacoes.RESOLUCAO_RADIACAO_MIN} min; "
+            "componentes instantâneas (W/m²); atraso operacional típico ~20 min"
+        ),
         "metodo_tmrt": "ERA5-HEAT adaptado: Jendritzky + Hardy + Idso/Unsworth-Monteith",
-        "resolucao_radiacao": "Horária; média do intervalo de 60 minutos precedente",
+        "nota_particao_radiacao": (
+            "GHI observado por GOES-19; DNI, DHI e direta horizontal derivados "
+            "pelo particionamento Razo, Müller e Witwer da Satellite Radiation API"
+        ),
         "estacoes": estacoes_fc,
         "territorios": territorios_fc,
         "alertas_defesa_civil": alertas_dc,
