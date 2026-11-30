@@ -1,20 +1,20 @@
-# Coleta PoaClima/Catavento e Open-Meteo e republica o painel a cada 3 horas.
-# A previsão diária pública vem do PoaClima; sensação térmica e alertas vêm do Open-Meteo.
-# Os dados novos não são gravados no histórico do repositório: vão direto para o site.
+# Previsão em ciclo de 3 h; estações Helper + IFS em ciclo de 15 min.
 name: Atualizar painel de calor
 
 on:
   schedule:
-    - cron: "15 */3 * * *"   # 00:15, 03:15, ... (UTC)
-  workflow_dispatch:          # botão "Run workflow" na aba Actions
+    - cron: "*/15 * * * *"    # estações: a cada 15 min (UTC)
+    - cron: "10 */3 * * *"    # previsão: a cada 3 h (UTC)
+  workflow_dispatch:
   push:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
+# Um único grupo evita dois deploys simultâneos do mesmo site.
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -24,15 +24,59 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
           cache: pip
-      - run: pip install -r requirements.txt
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
       - name: Testar os gatilhos do protocolo
         run: python -m pytest -q tests
-      - name: Coletar PoaClima e Open-Meteo e gerar a previsão
+
+      # Push humano e execução manual atualizam os dois conjuntos.
+      # Nos agendamentos, cada etapa executa somente no seu cron.
+      - name: Gerar previsão meteorológica (ciclo de 3 horas)
+        id: previsao
+        if: ${{ github.event_name != 'schedule' || github.event.schedule == '10 */3 * * *' }}
         run: python gerar_painel.py
+
+      - name: Atualizar estações Helper + IFS (ciclo de 15 minutos)
+        id: estacoes
+        if: ${{ github.event_name != 'schedule' || github.event.schedule == '*/15 * * * *' }}
+        continue-on-error: true
+        run: python atualizar_estacoes.py
+
+      # Persiste a última previsão no branch. Assim, execuções de 15 min
+      # preservam o painel de previsão mais recente ao montar o Pages artifact.
+      - name: Persistir arquivos da previsão
+        if: ${{ steps.previsao.outcome == 'success' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A docs/dados/previsao.js docs/dados/previsao.json docs/index.html docs/alerta docs/img/compartilhar.png
+          if ! git diff --cached --quiet; then
+            git commit -m "Atualiza previsão meteorológica do painel"
+            git push
+          else
+            echo "Nenhum arquivo de previsão mudou."
+          fi
+
+      # Persiste só o JSON dinâmico das estações; não toca nos dados da previsão.
+      - name: Persistir dados das estações
+        if: ${{ steps.estacoes.outcome == 'success' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A docs/dados/estacoes.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Atualiza estações UTCI (15 min)"
+            git push
+          else
+            echo "Dados das estações sem alterações."
+          fi
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -47,3 +91,4 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v4
+
