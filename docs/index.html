@@ -11,7 +11,7 @@
 <meta property="og:title" content="Painel de Sensação Térmica de Porto Alegre — previsão e alertas">
 <meta property="og:description" content="Nível de alerta, sensação térmica atual, índice UV e cuidados para os próximos dias.">
 <meta property="og:url" content="https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/">
-<meta property="og:image" content="https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/img/compartilhar.png?v=202611301557">
+<meta property="og:image" content="https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/img/compartilhar.png?v=202611301442">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
@@ -197,7 +197,7 @@ main { flex: 1; padding: clamp(24px, 2.6vw, 38px) 0 clamp(44px, 4vw, 64px); }
 .mapa-controles { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--tinta2); }
 .mapa-controles select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--borda); background: var(--plano); color: var(--tinta); font: inherit; }
 .mapa-box { flex: 1; min-height: 460px; border-radius: 14px; overflow: hidden; border: 1px solid var(--borda); }
-.mapa-atualizado { display: block; margin-top: 5px; color: var(--muda); font: 600 12px/1.4 var(--f-corpo); }
+.mapa-atualizado { display: block; margin-top: 5px; color: var(--muda); font: 750 12px/1.4 var(--f-corpo); }
 .mapa-atualizado[data-estado="erro"] { color: #b45309; }
 .sensacao .banner-estacao { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 8px 12px; border-radius: 10px; background: var(--selecao); border: 1px solid var(--marca); font-size: 13px; }
 .sensacao .btn-voltar { border: 1px solid var(--marca); background: var(--superficie); color: var(--tinta); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 650; cursor: pointer; }
@@ -448,13 +448,12 @@ footer .emergencia { font-size: 16px; }
     </article>
     <article class="mapa-card" id="mapa-card">
       <div class="mapa-cab">
-        <h2 class="rotulo">Mapa da sensação térmica<small>Clique em uma estação do mapa para ver os dados locais<span id="mapa-atualizado" class="mapa-atualizado" aria-live="polite">Carregando estações…</span></small></h2>
+        <h2 class="rotulo">Mapa de sensação térmica e alertas da Defesa Civil<small>Clique em uma estação ou alerta do mapa para ver as informações locais<span id="mapa-atualizado" class="mapa-atualizado" aria-live="polite">Carregando estações meteorológicas e alertas da Defesa Civil…</span></small></h2>
         <div class="mapa-controles">
           <select id="mapa-basemap" aria-label="Mapa base">
             <option value="liberty" selected>Ruas</option>
             <option value="satellite">Satélite</option>
           </select>
-          <label><input type="checkbox" id="toggle-territories" checked> Subprefeituras</label>
         </div>
       </div>
       <div id="mapa-utci" class="mapa-box"></div>
@@ -541,16 +540,16 @@ footer .emergencia { font-size: 16px; }
   <div class="largura">
     <img class="logos-rodape" src="img/dvs-cisc.png" width="3972" height="453" alt="CISC, Diretoria de Vigilância em Saúde, Sistema Único de Saúde e Prefeitura de Porto Alegre – Secretaria de Saúde">
     <div class="creditos">
-      <p><strong>Painel de Sensação Térmica de Porto Alegre</strong>, desenvolvido pelo CISC – Centro de Informação em Saúde e Clima.</p>
+      <p><strong>Painel de Calor de Porto Alegre</strong>, desenvolvido pelo CISC – Centro de Informação em Saúde e Clima.</p>
       <p>Previsão diária: <a href="https://prefeitura.poa.br/poaclima/" target="_blank" rel="noopener noreferrer">PoaClima</a> / Catavento Meteorologia. Sensação térmica, séries horárias e índice UV: modelos ECMWF/IFS e NOAA/GFS via <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo.com</a> (CC BY 4.0). Avisos meteorológicos: <a href="https://avisos.inmet.gov.br/" target="_blank" rel="noopener noreferrer">INMET</a>. Previsão atualizada a cada 3 horas; estações e mapa, a cada 15 minutos.</p>
       <p class="emergencia"><strong>Emergência:</strong> SAMU <strong>192</strong> · Defesa Civil <strong>199</strong> · Bombeiros <strong>193</strong></p>
     </div>
   </div>
 </footer>
 <div id="tooltip" hidden></div>
-<script src="lib/d3.min.js?v=202611301557"></script>
-<script src="dados/previsao.js?v=202611301557"></script>
+<script src="lib/d3.min.js?v=202611301442"></script>
+<script src="dados/previsao.js?v=202611301442"></script>
 <script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
-<script src="app.js?v=202611301557"></script>
+<script src="app.js?v=20261130-mapa-alertas-ui-01"></script>
 </body>
 </html>

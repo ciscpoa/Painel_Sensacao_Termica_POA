@@ -224,7 +224,7 @@
     ctx.fillStyle = d.cor_bg; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = d.cor_fg;
     ctx.font = '700 24px "Public Sans", sans-serif';
-    ctx.fillText("PAINEL DE SENSAÇÃO TÉRMICA DE PORTO ALEGRE", 60, 58);
+    ctx.fillText("PAINEL DE CALOR DE PORTO ALEGRE", 60, 58);
     ctx.textAlign = "right";
     ctx.font = '500 24px "Public Sans", sans-serif';
     ctx.fillText(`${rotuloDia(d)}, ${ddmmaaaa(d.data)}`, 1140, 58);
@@ -838,6 +838,17 @@
   });
 
   function renderTudo() { renderAlerta(); renderSensacao(); renderUV(); renderDias(); desenharGraficos(); }
+
+  // O atalho "Hoje" também encerra a seleção pontual de uma estação.
+  // Assim, o cartão volta a mostrar a sensação térmica atual da cidade.
+  document.querySelectorAll('a[href="#hoje"]').forEach((link) => {
+    link.addEventListener("click", () => {
+      estacaoSelecionada = null;
+      const indiceHoje = DIAS.findIndex((dia) => dia.data === AGORA.data);
+      if (indiceHoje >= 0) selecionado = indiceHoje;
+      renderTudo();
+    });
+  });
   let espera, larguraAnterior = document.querySelector("main").clientWidth;
   new ResizeObserver(() => {
     const w = document.querySelector("main").clientWidth;
@@ -870,6 +881,12 @@
     const estiloPopup = document.createElement("style");
     estiloPopup.id = "popup-legivel-estilo";
     estiloPopup.textContent = `
+      .maplibregl-popup.popup-legivel {
+        z-index: 10000 !important;
+      }
+      .maplibregl-ctrl-bottom-left {
+        z-index: 2 !important;
+      }
       .maplibregl-popup.popup-legivel .maplibregl-popup-content {
         color: #111827 !important; background: #ffffff !important;
         font: 14px/1.5 Arial, sans-serif !important;
@@ -950,222 +967,6 @@
     extreme_risk: "roxo",
   };
 
-  // Os alertas ficam no centro geométrico de cada subprefeitura. Só são
-  // deslocados quando o ícone coincide visualmente com um círculo de UTCI.
-  function centroideAnel(anel) {
-    if (!Array.isArray(anel) || anel.length < 4) return null;
-    let area2 = 0, cx = 0, cy = 0;
-    for (let i = 0; i < anel.length - 1; i++) {
-      const [x1, y1] = anel[i];
-      const [x2, y2] = anel[i + 1];
-      const cruzado = x1 * y2 - x2 * y1;
-      area2 += cruzado;
-      cx += (x1 + x2) * cruzado;
-      cy += (y1 + y2) * cruzado;
-    }
-    if (Math.abs(area2) < 1e-14) return null;
-    return {
-      ponto: [cx / (3 * area2), cy / (3 * area2)],
-      area: Math.abs(area2) / 2,
-    };
-  }
-
-  function centroideGeometria(geometria) {
-    if (!geometria) return null;
-    const polygons = geometria.type === "Polygon"
-      ? [geometria.coordinates]
-      : (geometria.type === "MultiPolygon" ? geometria.coordinates : []);
-    if (!polygons.length) return null;
-
-    let areaTotal = 0, somaX = 0, somaY = 0;
-    polygons.forEach((poligono) => {
-      if (!Array.isArray(poligono) || !poligono.length) return;
-      const externo = centroideAnel(poligono[0]);
-      if (!externo) return;
-      let areaLiquida = externo.area;
-      let xLiquido = externo.ponto[0] * externo.area;
-      let yLiquido = externo.ponto[1] * externo.area;
-
-      // Subtrai os vazios internos, quando existirem.
-      poligono.slice(1).forEach((buraco) => {
-        const centroBuraco = centroideAnel(buraco);
-        if (!centroBuraco) return;
-        areaLiquida -= centroBuraco.area;
-        xLiquido -= centroBuraco.ponto[0] * centroBuraco.area;
-        yLiquido -= centroBuraco.ponto[1] * centroBuraco.area;
-      });
-
-      if (areaLiquida > 0) {
-        areaTotal += areaLiquida;
-        somaX += xLiquido;
-        somaY += yLiquido;
-      }
-    });
-
-    if (areaTotal <= 0) return null;
-    return [somaX / areaTotal, somaY / areaTotal];
-  }
-
-  function pontoDentroAnel(ponto, anel) {
-    const x = ponto[0], y = ponto[1];
-    let dentro = false;
-    for (let i = 0, j = anel.length - 1; i < anel.length; j = i++) {
-      const xi = anel[i][0], yi = anel[i][1];
-      const xj = anel[j][0], yj = anel[j][1];
-      const cruza = ((yi > y) !== (yj > y)) &&
-        (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-15) + xi);
-      if (cruza) dentro = !dentro;
-    }
-    return dentro;
-  }
-
-  function pontoDentroGeometria(ponto, geometria) {
-    if (!Array.isArray(ponto) || ponto.length < 2 || !geometria) return false;
-    let polygons = [];
-    if (geometria.type === "Polygon") polygons = [geometria.coordinates];
-    else if (geometria.type === "MultiPolygon") polygons = geometria.coordinates;
-    else return false;
-
-    return polygons.some((poligono) => {
-      if (!poligono?.length || !pontoDentroAnel(ponto, poligono[0])) return false;
-      return !poligono.slice(1).some((buraco) => pontoDentroAnel(ponto, buraco));
-    });
-  }
-
-  function boundsGeometria(geometria) {
-    let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
-    function visitar(valor) {
-      if (!Array.isArray(valor)) return;
-      if (valor.length >= 2 && typeof valor[0] === "number" && typeof valor[1] === "number") {
-        minLon = Math.min(minLon, valor[0]);
-        minLat = Math.min(minLat, valor[1]);
-        maxLon = Math.max(maxLon, valor[0]);
-        maxLat = Math.max(maxLat, valor[1]);
-        return;
-      }
-      valor.forEach(visitar);
-    }
-    visitar(geometria?.coordinates);
-    if (![minLon, minLat, maxLon, maxLat].every(Number.isFinite)) return null;
-    return { minLon, minLat, maxLon, maxLat };
-  }
-
-  function pontoInternoMaisProximo(alvo, geometria, bounds, referencia) {
-    if (!alvo) return referencia && pontoDentroGeometria(referencia, geometria) ? referencia : null;
-    if (!bounds) return referencia;
-    let melhor = referencia && pontoDentroGeometria(referencia, geometria) ? referencia : null;
-    let menorDistancia = melhor ? distanciaMetros(melhor, alvo) : Infinity;
-    const n = 45;
-    for (let ix = 0; ix < n; ix++) {
-      const lon = bounds.minLon + ((ix + 0.5) / n) * (bounds.maxLon - bounds.minLon);
-      for (let iy = 0; iy < n; iy++) {
-        const lat = bounds.minLat + ((iy + 0.5) / n) * (bounds.maxLat - bounds.minLat);
-        const candidato = [lon, lat];
-        if (!pontoDentroGeometria(candidato, geometria)) continue;
-        const distancia = distanciaMetros(candidato, alvo);
-        if (distancia < menorDistancia) {
-          menorDistancia = distancia;
-          melhor = candidato;
-        }
-      }
-    }
-    return melhor || referencia;
-  }
-
-  function distanciaMetros(a, b) {
-    const latMedia = ((a[1] + b[1]) / 2) * Math.PI / 180;
-    const dx = (a[0] - b[0]) * 111320 * Math.cos(latMedia);
-    const dy = (a[1] - b[1]) * 110574;
-    return Math.hypot(dx, dy);
-  }
-
-  function escolherPontoAlerta(territorio, pontosEstacoes) {
-    const props = territorio.properties || {};
-    const geometria = territorio.geometry;
-    const bounds = boundsGeometria(geometria);
-    const referencia = Array.isArray(props.ponto_mapa) ? props.ponto_mapa.map(Number) : null;
-    const centroCalculado = centroideGeometria(geometria);
-
-    // Usa o centroide verdadeiro sempre que estiver dentro do polígono.
-    // Em polígonos côncavos, ilhas ou áreas com furos, encontra o ponto interno
-    // mais próximo do centroide para não posicionar o alerta fora do território.
-    let centro = centroCalculado && pontoDentroGeometria(centroCalculado, geometria)
-      ? centroCalculado
-      : pontoInternoMaisProximo(centroCalculado || referencia, geometria, bounds, referencia);
-    if (!centro || !pontoDentroGeometria(centro, geometria)) return referencia;
-
-    // Antes do carregamento do mapa, não há projeção de tela confiável.
-    // A posição é recalculada no evento load e sempre que o mapa mudar de escala.
-    if (!mapaCarregado || !pontosEstacoes.length) return centro;
-
-    const centroPixel = map.project(centro);
-    const raioColisao = 35; // 18 px do círculo UTCI + semilargura do triângulo + folga.
-    let estacaoMaisProxima = null;
-    let menorDistanciaPixel = Infinity;
-    const estacoesPixel = pontosEstacoes.map((coordenada) => map.project(coordenada));
-    estacoesPixel.forEach((pixel, indice) => {
-      const distancia = Math.hypot(pixel.x - centroPixel.x, pixel.y - centroPixel.y);
-      if (distancia < menorDistanciaPixel) {
-        menorDistanciaPixel = distancia;
-        estacaoMaisProxima = { pixel, indice };
-      }
-    });
-
-    // Se não houver colisão na tela, mantém o alerta exatamente no centro.
-    if (!estacaoMaisProxima || menorDistanciaPixel >= raioColisao) return centro;
-
-    // Se houver colisão, procura uma posição dentro da mesma subprefeitura,
-    // cerca de 44 px à direita do círculo UTCI, sem colidir com outra estação.
-    const estacaoPixel = estacaoMaisProxima.pixel;
-    const alvo = { x: estacaoPixel.x + 44, y: estacaoPixel.y };
-    let melhor = null, melhorScore = Infinity;
-
-    function avaliarCandidato(candidato) {
-      if (!pontoDentroGeometria(candidato, geometria)) return;
-      const pixel = map.project(candidato);
-      const dx = pixel.x - estacaoPixel.x;
-      const dy = pixel.y - estacaoPixel.y;
-      if (dx < 33 || dx > 100 || Math.abs(dy) > 42) return;
-
-      // O alerta deve ficar à direita da estação e não pode colidir com nenhuma
-      // outra estação Helper. A estação que motivou o deslocamento fica à esquerda.
-      for (let i = 0; i < estacoesPixel.length; i++) {
-        if (i === estacaoMaisProxima.indice) continue;
-        if (Math.hypot(pixel.x - estacoesPixel[i].x, pixel.y - estacoesPixel[i].y) < raioColisao) return;
-      }
-
-      const desvioAlvo = Math.hypot(pixel.x - alvo.x, (pixel.y - alvo.y) * 1.2);
-      const penalidadeCentro = Math.hypot(pixel.x - centroPixel.x, pixel.y - centroPixel.y) * 0.025;
-      const score = desvioAlvo + penalidadeCentro;
-      if (score < melhorScore) {
-        melhorScore = score;
-        melhor = candidato;
-      }
-    }
-
-    // Primeiro testa posições diretas à direita da estação; se uma delas cair
-    // fora do território, a busca em grade encontra a alternativa interna mais próxima.
-    [40, 44, 48, 52, 58, 64, 72, 80].forEach((dx) => {
-      [0, -7, 7, -14, 14, -21, 21].forEach((dy) => {
-        const candidato = map.unproject([estacaoPixel.x + dx, estacaoPixel.y + dy]).toArray();
-        avaliarCandidato(candidato);
-      });
-    });
-
-    if (!melhor && bounds) {
-      const n = 55;
-      for (let ix = 0; ix < n; ix++) {
-        const lon = bounds.minLon + ((ix + 0.5) / n) * (bounds.maxLon - bounds.minLon);
-        for (let iy = 0; iy < n; iy++) {
-          const lat = bounds.minLat + ((iy + 0.5) / n) * (bounds.maxLat - bounds.minLat);
-          avaliarCandidato([lon, lat]);
-        }
-      }
-    }
-
-    return melhor || centro;
-  }
-
   function construirAlertasSubprefeituras(fcTerritorios, dadosDC) {
     if (!ehFeatureCollection(fcTerritorios)) return geojsonVazio;
 
@@ -1177,18 +978,9 @@
       dadosDC?.consultado && dadosDC?.estrutura_ok && regioes.length === 17 && porNumero.size === 17
     );
 
-    const pontosEstacoes = (estacoesFC?.features || [])
-      .map((feature) => feature.geometry?.coordinates)
-      .filter((coordenada) => Array.isArray(coordenada) &&
-        Number.isFinite(Number(coordenada[0])) && Number.isFinite(Number(coordenada[1])))
-      .map((coordenada) => [Number(coordenada[0]), Number(coordenada[1])]);
-    const territoriosOrdenados = [...fcTerritorios.features].sort((a, b) =>
-      Number(a.properties?.NUM ?? 0) - Number(b.properties?.NUM ?? 0)
-    );
-
-    const features = territoriosOrdenados.map((territorio) => {
+    const features = fcTerritorios.features.map((territorio) => {
       const props = territorio.properties || {};
-      const coordenada = escolherPontoAlerta(territorio, pontosEstacoes);
+      const coordenada = props.ponto_mapa;
       if (!Array.isArray(coordenada) || coordenada.length < 2 ||
           !Number.isFinite(Number(coordenada[0])) || !Number.isFinite(Number(coordenada[1]))) return null;
 
@@ -1237,7 +1029,7 @@
         caixa.setAttribute("aria-label", "Legenda dos avisos da Defesa Civil");
         caixa.style.cssText = "margin:0 0 12px 12px;padding:10px 12px;max-width:210px;border-radius:8px;background:rgba(15,30,45,.88);color:#fff;font:12px/1.35 Arial,sans-serif;box-shadow:0 1px 5px rgba(0,0,0,.35)";
         const titulo = document.createElement("strong");
-        titulo.textContent = "Defesa Civil · por subprefeitura";
+        titulo.textContent = "Alertas da Defesa Civil";
         titulo.style.display = "block";
         titulo.style.marginBottom = "6px";
         caixa.append(titulo);
@@ -1536,9 +1328,9 @@
   }
 
   function atualizarVisibilidadeTerritorios() {
-    const vis = $("toggle-territories")?.checked ? "visible" : "none";
+    // Os polígonos das subprefeituras são parte permanente da leitura espacial.
     ["territories-fill", "territories-line"].forEach((id) => {
-      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "visible");
     });
   }
 
@@ -1588,7 +1380,7 @@
         type: "circle",
         source: "stations",
         paint: {
-          "circle-radius": 18,
+          "circle-radius": 15,
           "circle-color": ["coalesce", ["get", "cor"], "#94a3b8"],
           "circle-stroke-color": "#172033",
           "circle-stroke-width": 2,
@@ -1606,9 +1398,9 @@
             "case",
             ["==", ["get", "utci_c"], null],
             "—",
-            ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°C"],
+            ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°"],
           ],
-          "text-size": 10.5,
+          "text-size": 11.5,
           "text-allow-overlap": true,
         },
         paint: {
@@ -1731,13 +1523,14 @@
         payload.atualizado_em || payload.gerado_em || payload.timestamp || payload.created_at
       );
       const horarioDC = horarioLocal(avisosDefesaCivil?.verificado_em);
-      const estadoDC = avisosDefesaCivil?.consultado && avisosDefesaCivil?.estrutura_ok
-        ? "alertas regionais validados"
-        : "alertas regionais não validados (marcadores em cinza)";
+      const consultaDCValida = Boolean(avisosDefesaCivil?.consultado && avisosDefesaCivil?.estrutura_ok);
+      const textoDC = consultaDCValida
+        ? `Alertas da Defesa Civil de Porto Alegre: alertas regionais validados${horarioDC ? ` às ${horarioDC}` : " nesta atualização"}.`
+        : "Alertas da Defesa Civil de Porto Alegre: alertas regionais não validados; marcadores em cinza.";
       atualizarIndicador(
         horario
-          ? `Estações atualizadas em ${horario} (Porto Alegre). POA Clima: ${estadoDC}${horarioDC ? ` às ${horarioDC}` : ""}.`
-          : `Estações atualizadas: ${estacoesFC.features.length} pontos e ${territoriosFC.features.length} subprefeituras.`
+          ? `Estações Meteorológicas atualizadas em ${horario} (Porto Alegre). ${textoDC}`
+          : `Estações Meteorológicas: ${estacoesFC.features.length} pontos atualizados. ${textoDC}`
       );
     } catch (erro) {
       console.error("Falha ao atualizar dados das estações:", erro);
@@ -1753,29 +1546,8 @@
     }
   }
 
-  let reposicionamentoAlertasAgendado = false;
-  function agendarReposicionamentoAlertas() {
-    if (!mapaCarregado || !dadosEstacoesCarregados || reposicionamentoAlertasAgendado) return;
-    reposicionamentoAlertasAgendado = true;
-    requestAnimationFrame(() => {
-      reposicionamentoAlertasAgendado = false;
-      if (!mapaCarregado || !dadosEstacoesCarregados) return;
-      alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
-      registrarIconesDefesaCivil(alertasSubprefeiturasFC);
-      const fonteAlertas = map.getSource("defesa-civil-subprefeituras");
-      if (fonteAlertas) fonteAlertas.setData(alertasSubprefeiturasFC);
-    });
-  }
-
-  map.on("moveend", agendarReposicionamentoAlertas);
-  map.on("zoomend", agendarReposicionamentoAlertas);
-  map.on("resize", agendarReposicionamentoAlertas);
-
   map.on("load", () => {
     mapaCarregado = true;
-    if (dadosEstacoesCarregados) {
-      alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
-    }
     registrarCamadasBase();
     instalarImagemSatelite();
     instalarCamadasUTCI();
@@ -1788,7 +1560,6 @@
     // é removida, pois o estilo Liberty não é substituído.
     aplicarMapaBase(evento.target.value);
   });
-  $("toggle-territories")?.addEventListener("change", atualizarVisibilidadeTerritorios);
 
   // Primeira leitura ao abrir a página e novas leituras a cada 15 minutos.
   atualizarDadosEstacoes();
