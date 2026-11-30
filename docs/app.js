@@ -846,337 +846,388 @@
     larguraAnterior = w; clearTimeout(espera); espera = setTimeout(desenharGraficos, 150);
   }).observe(document.querySelector("main"));
   function iniciarMapa() {
-    if (typeof maplibregl === "undefined" || !$("mapa-utci")) return;
+  if (typeof maplibregl === "undefined" || !$("mapa-utci")) return;
 
-    // GeoJSON vazio usado até a primeira leitura de dados/dados/estacoes.json.
-    const geojsonVazio = { type: "FeatureCollection", features: [] };
-    let estacoesFC = geojsonVazio;
-    let territoriosFC = geojsonVazio;
-    let mapaEnquadrado = false;
-    let atualizacaoEmAndamento = false;
+  const geojsonVazio = { type: "FeatureCollection", features: [] };
+  let estacoesFC = geojsonVazio;
+  let territoriosFC = geojsonVazio;
+  let dadosEstacoesCarregados = false;
+  let mapaCarregado = false;
+  let mapaEnquadrado = false;
+  let enquadramentoAgendado = false;
+  let atualizacaoEmAndamento = false;
+  let camadasBase = [];
+  let eventosEstacoesRegistrados = false;
 
-    const RMPA = [[-52.22, -30.69], [-50.31, -29.42]];
-    const SAT = {
-      version: 8,
-      sources: {
-        esri: {
-          type: "raster",
-          tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
-          tileSize: 256,
-        },
-      },
-      layers: [{ id: "esri-layer", type: "raster", source: "esri" }],
+  const RMPA = [[-52.22, -30.69], [-50.31, -29.42]];
+  const ESTILO_RUAS = "https://tiles.openfreemap.org/styles/liberty";
+  const URL_SATELITE = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+
+  const map = new maplibregl.Map({
+    container: "mapa-utci",
+    style: ESTILO_RUAS,
+    // Centro inicial provisório. Assim que o GeoJSON chega, o enquadramento
+    // definitivo é calculado a partir do bbox real das 17 subprefeituras.
+    center: [-51.1556, -30.1000],
+    zoom: 9.5,
+    maxBounds: RMPA,
+    maxPitch: 0,
+    attributionControl: true,
+  });
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
+
+  function atualizarIndicador(texto, erro = false) {
+    const indicador = $("mapa-atualizado");
+    if (!indicador) return;
+    indicador.textContent = texto;
+    indicador.dataset.estado = erro ? "erro" : "normal";
+  }
+
+  function ehFeatureCollection(obj) {
+    return obj && obj.type === "FeatureCollection" && Array.isArray(obj.features);
+  }
+
+  function extrairColecoes(payload) {
+    const estacoes = payload?.estacoes || payload?.stations || payload?.pontos_estacoes;
+    const territorios = payload?.territorios || payload?.subprefeituras || payload?.territories;
+    return {
+      estacoes: ehFeatureCollection(estacoes) ? estacoes : null,
+      territorios: ehFeatureCollection(territorios) ? territorios : null,
     };
+  }
 
-    const map = new maplibregl.Map({
-      container: "mapa-utci",
-      style: "https://tiles.openfreemap.org/styles/liberty",
-      center: [-51.18, -30.05],
-      zoom: 10.5,
-      maxBounds: RMPA,
-      maxPitch: 0,
-    });
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
+  function horarioLocal(valor) {
+    if (!valor) return null;
+    const data = new Date(valor);
+    if (Number.isNaN(data.getTime())) return null;
+    return new Intl.DateTimeFormat("pt-BR", {
+      timeZone: "America/Sao_Paulo",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(data);
+  }
 
-    function atualizarIndicador(texto, erro = false) {
-      const indicador = $("mapa-atualizado");
-      if (!indicador) return;
-      indicador.textContent = texto;
-      indicador.dataset.estado = erro ? "erro" : "normal";
-    }
+  function calcularBoundsGeoJSON(fc) {
+    if (!ehFeatureCollection(fc) || !fc.features.length) return null;
 
-    function ehFeatureCollection(obj) {
-      return obj && obj.type === "FeatureCollection" && Array.isArray(obj.features);
-    }
-
-    function extrairColecoes(payload) {
-      // Aceita as chaves geradas pelo atualizador e também nomes equivalentes.
-      const estacoes = payload?.estacoes || payload?.stations || payload?.pontos_estacoes;
-      const territorios = payload?.territorios || payload?.subprefeituras || payload?.territories;
-      return {
-        estacoes: ehFeatureCollection(estacoes) ? estacoes : null,
-        territorios: ehFeatureCollection(territorios) ? territorios : null,
-      };
-    }
-
-    function horarioLocal(valor) {
-      if (!valor) return null;
-      const data = new Date(valor);
-      if (Number.isNaN(data.getTime())) return null;
-      return new Intl.DateTimeFormat("pt-BR", {
-        timeZone: "America/Sao_Paulo",
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      }).format(data);
-    }
-
-    function aplicarDadosNasCamadas() {
-      if (!map.isStyleLoaded()) return;
-
-      const fonteEstacoes = map.getSource("stations");
-      if (fonteEstacoes) fonteEstacoes.setData(estacoesFC);
-
-      const fonteTerritorios = map.getSource("territories");
-      if (fonteTerritorios) fonteTerritorios.setData(territoriosFC);
-    }
-
-    function atualizarSelecao() {
-      if (!estacaoSelecionada) return;
-      const nome = estacaoSelecionada.estacao;
-      const atual = estacoesFC.features.find((f) => f.properties?.estacao === nome);
-      estacaoSelecionada = atual ? atual.properties : null;
-      renderSensacao();
-    }
-
-    function atualizarVisibilidadeTerritorios() {
-      const vis = $("toggle-territories")?.checked ? "visible" : "none";
-      ["territories-fill", "territories-line"].forEach((id) => {
-        if (!map.getLayer(id)) return;
-        const visAtual = map.getLayoutProperty(id, "visibility") || "visible";
-        if (visAtual !== vis) map.setLayoutProperty(id, "visibility", vis);
-      });
-    }
-
-    // Calcula a extensão espacial diretamente das geometrias. Muitos GeoJSON
-    // exportados de shapefiles não incluem a propriedade "bbox" na raiz.
-    function calcularBoundsGeoJSON(fc) {
-      if (!ehFeatureCollection(fc) || !fc.features.length) return null;
-      let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
-
-      function percorrerCoordenadas(valor) {
-        if (!Array.isArray(valor)) return;
-        if (valor.length >= 2 && typeof valor[0] === "number" && typeof valor[1] === "number") {
-          const lon = valor[0], lat = valor[1];
-          if (Number.isFinite(lon) && Number.isFinite(lat)) {
-            minLon = Math.min(minLon, lon);
-            minLat = Math.min(minLat, lat);
-            maxLon = Math.max(maxLon, lon);
-            maxLat = Math.max(maxLat, lat);
-          }
-          return;
-        }
-        for (const item of valor) percorrerCoordenadas(item);
+    // O arquivo atual já traz bbox no formato GeoJSON:
+    // [longitude mínima, latitude mínima, longitude máxima, latitude máxima].
+    if (Array.isArray(fc.bbox) && fc.bbox.length >= 4) {
+      const b = fc.bbox.slice(0, 4).map(Number);
+      if (b.every(Number.isFinite) && b[0] < b[2] && b[1] < b[3]) {
+        return [[b[0], b[1]], [b[2], b[3]]];
       }
-
-      function percorrerGeometria(geometria) {
-        if (!geometria) return;
-        if (geometria.type === "GeometryCollection") {
-          (geometria.geometries || []).forEach(percorrerGeometria);
-        } else {
-          percorrerCoordenadas(geometria.coordinates);
-        }
-      }
-
-      fc.features.forEach((feature) => percorrerGeometria(feature.geometry));
-      if (![minLon, minLat, maxLon, maxLat].every(Number.isFinite)) return null;
-      if (minLon === maxLon || minLat === maxLat) return null;
-      return [[minLon, minLat], [maxLon, maxLat]];
     }
 
-    function ajustarEnquadramentoInicial() {
-      if (mapaEnquadrado || !map.isStyleLoaded()) return;
-      const bounds = calcularBoundsGeoJSON(territoriosFC);
-      if (!bounds) return;
+    // Fallback para GeoJSON sem bbox na raiz.
+    let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
+    function percorrerCoordenadas(valor) {
+      if (!Array.isArray(valor)) return;
+      if (valor.length >= 2 && typeof valor[0] === "number" && typeof valor[1] === "number") {
+        const lon = valor[0], lat = valor[1];
+        if (Number.isFinite(lon) && Number.isFinite(lat)) {
+          minLon = Math.min(minLon, lon);
+          minLat = Math.min(minLat, lat);
+          maxLon = Math.max(maxLon, lon);
+          maxLat = Math.max(maxLat, lat);
+        }
+        return;
+      }
+      valor.forEach(percorrerCoordenadas);
+    }
+    function percorrerGeometria(geometria) {
+      if (!geometria) return;
+      if (geometria.type === "GeometryCollection") {
+        (geometria.geometries || []).forEach(percorrerGeometria);
+      } else {
+        percorrerCoordenadas(geometria.coordinates);
+      }
+    }
+    fc.features.forEach((feature) => percorrerGeometria(feature.geometry));
+    if (![minLon, minLat, maxLon, maxLat].every(Number.isFinite)) return null;
+    if (minLon >= maxLon || minLat >= maxLat) return null;
+    return [[minLon, minLat], [maxLon, maxLat]];
+  }
 
-      // Enquadra o limite externo das 17 subprefeituras, em vez de usar um
-      // centro aproximado ao norte da cidade.
+  function ajustarEnquadramentoInicial() {
+    if (mapaEnquadrado || enquadramentoAgendado || !mapaCarregado || !dadosEstacoesCarregados) return;
+    const bounds = calcularBoundsGeoJSON(territoriosFC);
+    if (!bounds) {
+      console.error("Não foi possível calcular o enquadramento: GeoJSON sem extensão válida.");
+      return;
+    }
+
+    enquadramentoAgendado = true;
+    // Espera o navegador concluir o layout do cartão do mapa. Isso evita que
+    // fitBounds seja calculado usando dimensões provisórias do contêiner.
+    requestAnimationFrame(() => {
+      enquadramentoAgendado = false;
+      if (mapaEnquadrado || !mapaCarregado || !dadosEstacoesCarregados) return;
+      const caixaMapa = map.getContainer().getBoundingClientRect();
+      if (caixaMapa.width < 100 || caixaMapa.height < 100) return;
+
+      map.resize();
       map.fitBounds(bounds, {
-        padding: { top: 48, right: 48, bottom: 48, left: 48 },
-        maxZoom: 12,
+        padding: { top: 38, right: 38, bottom: 38, left: 38 },
+        maxZoom: 11,
         duration: 0,
       });
       mapaEnquadrado = true;
-    }
-
-    let instalandoCamadas = false;
-    function instalarCamadas() {
-      if (!map.isStyleLoaded() || instalandoCamadas) return;
-      instalandoCamadas = true;
-      try {
-        // setStyle() remove as fontes e camadas adicionadas pela aplicação.
-        // Por isso, esta função é idempotente e pode ser chamada a cada styledata.
-        if (!map.getSource("territories")) {
-          map.addSource("territories", { type: "geojson", data: territoriosFC });
-        }
-        if (!map.getSource("stations")) {
-          map.addSource("stations", { type: "geojson", data: estacoesFC });
-        }
-
-        const firstSym = (map.getStyle().layers || []).find((l) => l.type === "symbol");
-        const before = firstSym ? firstSym.id : undefined;
-
-        if (!map.getLayer("territories-fill")) {
-          map.addLayer({
-            id: "territories-fill",
-            type: "fill",
-            source: "territories",
-            paint: {
-              "fill-color": ["coalesce", ["get", "utci_cor"], "#94a3b8"],
-              "fill-opacity": 0.34,
-            },
-          }, before);
-        }
-
-        if (!map.getLayer("territories-line")) {
-          map.addLayer({
-            id: "territories-line",
-            type: "line",
-            source: "territories",
-            paint: { "line-color": "#00d9ff", "line-width": 1.6 },
-          }, before);
-        }
-
-        if (!map.getLayer("stations-circles")) {
-          map.addLayer({
-            id: "stations-circles",
-            type: "circle",
-            source: "stations",
-            paint: {
-              "circle-radius": 15,
-              "circle-color": ["coalesce", ["get", "cor"], "#94a3b8"],
-              "circle-stroke-color": "#172033",
-              "circle-stroke-width": 2,
-              "circle-opacity": 0.96,
-            },
-          });
-        }
-
-        if (!map.getLayer("stations-labels")) {
-          map.addLayer({
-            id: "stations-labels",
-            type: "symbol",
-            source: "stations",
-            layout: {
-              "text-field": [
-                "case",
-                ["==", ["get", "utci_c"], null],
-                "—",
-                ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°"],
-              ],
-              "text-size": 11.5,
-              "text-allow-overlap": true,
-            },
-            paint: {
-              "text-color": ["coalesce", ["get", "fg"], "#111"],
-              "text-halo-color": "rgba(255,255,255,0.7)",
-              "text-halo-width": 0.8,
-            },
-          });
-        }
-
-        atualizarVisibilidadeTerritorios();
-      } finally {
-        instalandoCamadas = false;
-      }
-    }
-
-    async function atualizarDadosEstacoes() {
-      if (atualizacaoEmAndamento) return;
-      atualizacaoEmAndamento = true;
-      atualizarIndicador("Atualizando estações e subprefeituras…");
-
-      try {
-        const resposta = await fetch(`dados/estacoes.json?t=${Date.now()}`, {
-          cache: "no-store",
-          headers: { Accept: "application/json" },
-        });
-        if (!resposta.ok) {
-          throw new Error(`Servidor respondeu HTTP ${resposta.status}`);
-        }
-
-        const payload = await resposta.json();
-        const colecoes = extrairColecoes(payload);
-
-        if (!colecoes.estacoes || !colecoes.territorios) {
-          throw new Error("O arquivo não contém os GeoJSON de estações e subprefeituras esperados.");
-        }
-
-        // Só substitui a versão anterior depois de validar as duas coleções.
-        estacoesFC = colecoes.estacoes;
-        territoriosFC = colecoes.territorios;
-
-        instalarCamadas();
-        aplicarDadosNasCamadas();
-        ajustarEnquadramentoInicial();
-        atualizarSelecao();
-
-        const horario = horarioLocal(
-          payload.atualizado_em || payload.gerado_em || payload.timestamp || payload.created_at
-        );
-        atualizarIndicador(
-          horario
-            ? `Estações atualizadas em ${horario} (horário de Porto Alegre).`
-            : `Estações atualizadas: ${estacoesFC.features.length} pontos e ${territoriosFC.features.length} subprefeituras.`
-        );
-      } catch (erro) {
-        console.error("Falha ao atualizar dados das estações:", erro);
-        const jaTemDados = estacoesFC.features.length > 0;
-        atualizarIndicador(
-          jaTemDados
-            ? "Não foi possível atualizar agora. Exibindo a última leitura disponível."
-            : "Não foi possível carregar as estações. Nova tentativa em 15 minutos.",
-          true
-        );
-      } finally {
-        atualizacaoEmAndamento = false;
-      }
-    }
-
-    // load cobre a primeira abertura; style.load/styledata cobrem cada troca
-    // entre o mapa de ruas e o satélite. As camadas são recriadas usando os
-    // GeoJSON mantidos em memória (estacoesFC e territoriosFC).
-    map.on("load", () => {
-      instalarCamadas();
-      ajustarEnquadramentoInicial();
     });
-    map.on("style.load", () => {
-      instalarCamadas();
-      ajustarEnquadramentoInicial();
-    });
-    map.on("styledata", () => {
-      if (map.isStyleLoaded()) {
-        instalarCamadas();
-        ajustarEnquadramentoInicial();
-      }
-    });
-
-    map.on("click", "stations-circles", (ev) => {
-      const p = ev.features?.[0]?.properties;
-      if (!p) return;
-      estacaoSelecionada = p;
-      renderSensacao();
-      new maplibregl.Popup({ maxWidth: "260px" })
-        .setLngLat(ev.features[0].geometry.coordinates)
-        .setHTML(
-          `<b>${p.estacao}</b><br>UTCI: <b>${p.utci_c ?? "—"} °C</b> (${p.faixa ?? "faixa não informada"})<br>Ta: ${p.ta_c ?? "—"} °C · UR: ${p.ur_pct ?? "—"}%`
-        )
-        .addTo(map);
-    });
-
-    map.on("mouseenter", "stations-circles", () => {
-      map.getCanvas().style.cursor = "pointer";
-    });
-    map.on("mouseleave", "stations-circles", () => {
-      map.getCanvas().style.cursor = "";
-    });
-
-    $("mapa-basemap")?.addEventListener("change", (e) => {
-      const estilo = e.target.value === "satellite" ? SAT : "https://tiles.openfreemap.org/styles/liberty";
-      // Cada setStyle apaga as camadas customizadas. Os eventos style.load e
-      // styledata acima reinstalam os polígonos e as estações após o novo estilo.
-      // diff:false força a troca integral do estilo-base. Assim, qualquer
-      // fonte/camada personalizada antiga é removida e recriada no style.load.
-      map.setStyle(estilo, { diff: false });
-    });
-    $("toggle-territories")?.addEventListener("change", atualizarVisibilidadeTerritorios);
-
-    // Primeira leitura ao abrir a página e novas leituras a cada 15 minutos.
-    atualizarDadosEstacoes();
-    window.setInterval(atualizarDadosEstacoes, 15 * 60 * 1000);
   }
+
+  function registrarCamadasBase() {
+    // Guardamos somente as camadas originais do estilo Liberty. As camadas
+    // de UTCI, criadas abaixo, não entram nessa lista e nunca são ocultadas.
+    camadasBase = (map.getStyle().layers || []).map((layer) => ({
+      id: layer.id,
+      visibility: layer.layout?.visibility || "visible",
+    }));
+  }
+
+  function instalarImagemSatelite() {
+    if (!map.getSource("esri-imagery")) {
+      map.addSource("esri-imagery", {
+        type: "raster",
+        tiles: [URL_SATELITE],
+        tileSize: 256,
+        attribution: "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community",
+      });
+    }
+    if (!map.getLayer("satellite-base")) {
+      const layers = map.getStyle().layers || [];
+      const backgroundIndex = layers.findIndex((layer) => layer.type === "background");
+      let beforeId;
+      if (backgroundIndex >= 0) {
+        // Coloca a imagem imediatamente acima do fundo e abaixo das demais
+        // camadas-base. No modo satélite, as demais camadas-base ficam ocultas.
+        const proxima = layers[backgroundIndex + 1];
+        beforeId = proxima ? proxima.id : undefined;
+      } else {
+        beforeId = layers[0]?.id;
+      }
+      const camada = {
+        id: "satellite-base",
+        type: "raster",
+        source: "esri-imagery",
+        layout: { visibility: "none" },
+        paint: { "raster-opacity": 1 },
+      };
+      if (beforeId) map.addLayer(camada, beforeId);
+      else map.addLayer(camada);
+    }
+  }
+
+  function aplicarMapaBase(tipo) {
+    const satelite = tipo === "satellite";
+    camadasBase.forEach(({ id, visibility }) => {
+      if (map.getLayer(id)) {
+        const desejada = satelite ? "none" : visibility;
+        map.setLayoutProperty(id, "visibility", desejada);
+      }
+    });
+    if (map.getLayer("satellite-base")) {
+      map.setLayoutProperty("satellite-base", "visibility", satelite ? "visible" : "none");
+    }
+    // Não chama setStyle(): as fontes e camadas UTCI permanecem no mapa.
+  }
+
+  function atualizarVisibilidadeTerritorios() {
+    const vis = $("toggle-territories")?.checked ? "visible" : "none";
+    ["territories-fill", "territories-line"].forEach((id) => {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
+    });
+  }
+
+  function instalarCamadasUTCI() {
+    if (!mapaCarregado) return;
+
+    if (!map.getSource("territories")) {
+      map.addSource("territories", { type: "geojson", data: territoriosFC });
+    } else {
+      map.getSource("territories").setData(territoriosFC);
+    }
+    if (!map.getSource("stations")) {
+      map.addSource("stations", { type: "geojson", data: estacoesFC });
+    } else {
+      map.getSource("stations").setData(estacoesFC);
+    }
+
+    const firstSymbol = (map.getStyle().layers || []).find((layer) => layer.type === "symbol");
+    const before = firstSymbol ? firstSymbol.id : undefined;
+
+    if (!map.getLayer("territories-fill")) {
+      const layer = {
+        id: "territories-fill",
+        type: "fill",
+        source: "territories",
+        paint: {
+          "fill-color": ["coalesce", ["get", "utci_cor"], "#94a3b8"],
+          "fill-opacity": 0.34,
+        },
+      };
+      if (before) map.addLayer(layer, before);
+      else map.addLayer(layer);
+    }
+    if (!map.getLayer("territories-line")) {
+      const layer = {
+        id: "territories-line",
+        type: "line",
+        source: "territories",
+        paint: { "line-color": "#00d9ff", "line-width": 1.6 },
+      };
+      if (before) map.addLayer(layer, before);
+      else map.addLayer(layer);
+    }
+    if (!map.getLayer("stations-circles")) {
+      map.addLayer({
+        id: "stations-circles",
+        type: "circle",
+        source: "stations",
+        paint: {
+          "circle-radius": 15,
+          "circle-color": ["coalesce", ["get", "cor"], "#94a3b8"],
+          "circle-stroke-color": "#172033",
+          "circle-stroke-width": 2,
+          "circle-opacity": 0.96,
+        },
+      });
+    }
+    if (!map.getLayer("stations-labels")) {
+      map.addLayer({
+        id: "stations-labels",
+        type: "symbol",
+        source: "stations",
+        layout: {
+          "text-field": [
+            "case",
+            ["==", ["get", "utci_c"], null],
+            "—",
+            ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°"],
+          ],
+          "text-size": 11.5,
+          "text-allow-overlap": true,
+        },
+        paint: {
+          "text-color": ["coalesce", ["get", "fg"], "#111"],
+          "text-halo-color": "rgba(255,255,255,0.7)",
+          "text-halo-width": 0.8,
+        },
+      });
+    }
+
+    atualizarVisibilidadeTerritorios();
+
+    if (!eventosEstacoesRegistrados) {
+      map.on("click", "stations-circles", (ev) => {
+        const feature = ev.features?.[0];
+        const p = feature?.properties;
+        if (!p) return;
+        estacaoSelecionada = p;
+        renderSensacao();
+        const conteudo = document.createElement("div");
+        const titulo = document.createElement("strong");
+        titulo.textContent = p.estacao || "Estação Helper";
+        const linha1 = document.createElement("div");
+        linha1.textContent = `UTCI: ${p.utci_c ?? "—"} °C (${p.faixa ?? "faixa não informada"})`;
+        const linha2 = document.createElement("div");
+        linha2.textContent = `Ta: ${p.ta_c ?? "—"} °C · UR: ${p.ur_pct ?? "—"}%`;
+        conteudo.append(titulo, linha1, linha2);
+        new maplibregl.Popup({ maxWidth: "260px" })
+          .setLngLat(feature.geometry.coordinates)
+          .setDOMContent(conteudo)
+          .addTo(map);
+      });
+      map.on("mouseenter", "stations-circles", () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", "stations-circles", () => {
+        map.getCanvas().style.cursor = "";
+      });
+      eventosEstacoesRegistrados = true;
+    }
+  }
+
+  function atualizarSelecao() {
+    if (!estacaoSelecionada) return;
+    const nome = estacaoSelecionada.estacao;
+    const atual = estacoesFC.features.find((feature) => feature.properties?.estacao === nome);
+    estacaoSelecionada = atual ? atual.properties : null;
+    renderSensacao();
+  }
+
+  async function atualizarDadosEstacoes() {
+    if (atualizacaoEmAndamento) return;
+    atualizacaoEmAndamento = true;
+    atualizarIndicador("Atualizando estações e subprefeituras…");
+
+    try {
+      const resposta = await fetch(`dados/estacoes.json?t=${Date.now()}`, {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      });
+      if (!resposta.ok) throw new Error(`Servidor respondeu HTTP ${resposta.status}`);
+
+      const payload = await resposta.json();
+      const colecoes = extrairColecoes(payload);
+      if (!colecoes.estacoes || !colecoes.territorios) {
+        throw new Error("O arquivo não contém os GeoJSON de estações e subprefeituras esperados.");
+      }
+
+      // Só troca os dados depois que ambas as coleções foram validadas.
+      estacoesFC = colecoes.estacoes;
+      territoriosFC = colecoes.territorios;
+      dadosEstacoesCarregados = true;
+
+      if (mapaCarregado) instalarCamadasUTCI();
+      atualizarSelecao();
+      ajustarEnquadramentoInicial();
+
+      const horario = horarioLocal(
+        payload.atualizado_em || payload.gerado_em || payload.timestamp || payload.created_at
+      );
+      atualizarIndicador(
+        horario
+          ? `Estações atualizadas em ${horario} (horário de Porto Alegre).`
+          : `Estações atualizadas: ${estacoesFC.features.length} pontos e ${territoriosFC.features.length} subprefeituras.`
+      );
+    } catch (erro) {
+      console.error("Falha ao atualizar dados das estações:", erro);
+      const jaTemDados = estacoesFC.features.length > 0;
+      atualizarIndicador(
+        jaTemDados
+          ? "Não foi possível atualizar agora. Exibindo a última leitura disponível."
+          : "Não foi possível carregar as estações. Nova tentativa em 15 minutos.",
+        true
+      );
+    } finally {
+      atualizacaoEmAndamento = false;
+    }
+  }
+
+  map.on("load", () => {
+    mapaCarregado = true;
+    registrarCamadasBase();
+    instalarImagemSatelite();
+    instalarCamadasUTCI();
+    aplicarMapaBase($("mapa-basemap")?.value || "liberty");
+    ajustarEnquadramentoInicial();
+  });
+
+  $("mapa-basemap")?.addEventListener("change", (evento) => {
+    // Alterna apenas a visibilidade das camadas-base. Nenhuma camada customizada
+    // é removida, pois o estilo Liberty não é substituído.
+    aplicarMapaBase(evento.target.value);
+  });
+  $("toggle-territories")?.addEventListener("change", atualizarVisibilidadeTerritorios);
+
+  // Primeira leitura ao abrir a página e novas leituras a cada 15 minutos.
+  atualizarDadosEstacoes();
+  window.setInterval(atualizarDadosEstacoes, 15 * 60 * 1000);
+}
   renderNiveis(); renderTecnico(); renderTudo(); iniciarMapa();
 })();
