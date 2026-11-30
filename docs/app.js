@@ -1871,8 +1871,8 @@
       const horarioDC = horarioLocal(avisosDefesaCivil?.verificado_em);
       const consultaDCValida = Boolean(avisosDefesaCivil?.consultado && avisosDefesaCivil?.estrutura_ok);
       const textoDC = consultaDCValida
-        ? `Alertas da Defesa Civil de Porto Alegre: alertas regionais validados${horarioDC ? ` às ${horarioDC}` : " nesta atualização"}.`
-        : "Alertas da Defesa Civil de Porto Alegre: alertas regionais não validados; marcadores em cinza.";
+        ? `Alertas da Defesa Civil de Porto Alegre: ${horarioDC ? ` às ${horarioDC}` : " nesta atualização"}.`
+        : "Alertas da Defesa Civil de Porto Alegre: ";
       atualizarIndicador(
         horario
           ? `Estações Meteorológicas atualizadas em ${horario} (Porto Alegre). ${textoDC}`
