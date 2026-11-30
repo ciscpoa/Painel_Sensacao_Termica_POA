@@ -1,7 +1,7 @@
-"""Atualiza estações Helper, subprefeituras e avisos da Defesa Civil."""
+"""Atualiza Helper/UTCI, subprefeituras e alertas regionais do POA Clima."""
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from shapely.geometry import shape
 
 from calor import estacoes
-from calor.defesa_civil import coletar_avisos_defesa_civil
+from calor.defesa_civil import coletar_alertas_defesa_civil
 
 ROOT = Path(__file__).resolve().parent
 SAIDA = ROOT / "docs" / "dados" / "estacoes.json"
@@ -56,39 +56,32 @@ def adicionar_pontos_representativos(territorios_fc: dict) -> None:
         ]
 
 
-def obter_avisos_com_fallback(anteriores: dict, agora: datetime) -> dict:
-    antigos = anteriores.get("avisos_defesa_civil")
-    novo = coletar_avisos_defesa_civil(hoje=agora.date())
-    if novo.get("consultado") and novo.get("estrutura_ok"):
-        novo["estado_publicacao"] = "atualizado"
+def obter_alertas_com_fallback(anteriores: dict, agora: datetime) -> dict:
+    """Usa a leitura atual; em falha, preserva a anterior como NÃO VALIDADA.
+
+    A interface pinta os 17 marcadores em cinza quando não há validação atual.
+    Isso evita transformar falha de API em falso "sem risco".
+    """
+    novo = coletar_alertas_defesa_civil(agora=agora)
+    if novo.get("consultado") and novo.get("estrutura_ok") and len(novo.get("regioes", [])) == 17:
         return novo
 
-    # Se a página mudar ou ficar indisponível, preserva o último aviso validado.
-    if isinstance(antigos, dict) and antigos.get("consultado") and antigos.get("estrutura_ok"):
+    antigos = anteriores.get("alertas_defesa_civil")
+    if isinstance(antigos, dict) and len(antigos.get("regioes", [])) == 17:
         preservado = dict(antigos)
-        dias = int(preservado.get("regra_janela_dias", 2) or 2)
-        limite = agora.date() - timedelta(days=max(1, dias) - 1)
-        vigentes_antigos = preservado.get("vigentes", [])
-        preservado["vigentes"] = [
-            aviso for aviso in vigentes_antigos
-            if aviso.get("data") and (
-                date.fromisoformat(aviso["data"]) > agora.date()
-                or date.fromisoformat(aviso["data"]) >= limite
-            )
-        ]
+        preservado["consultado"] = False
+        preservado["estrutura_ok"] = False
         preservado["estado_publicacao"] = "ultima_leitura_validada"
         preservado["ultima_tentativa_em"] = agora.isoformat(timespec="seconds")
-        preservado["erro_ultima_tentativa"] = novo.get("erro", "Falha na validação da página.")
+        preservado["erro_ultima_tentativa"] = novo.get("erro", "Falha ao validar a API regional.")
         return preservado
-
-    novo["estado_publicacao"] = "nao_validado"
     return novo
 
 
 def main() -> None:
     agora = datetime.now(FUSO_POA)
     anteriores = carregar_arquivo_anterior()
-    print(f"Atualizando estações e avisos em {agora.isoformat(timespec='seconds')}...")
+    print(f"Atualizando estações e alertas regionais em {agora.isoformat(timespec='seconds')}...")
 
     estacoes_fc = estacoes.coletar_estacoes_helper()
     features = estacoes_fc.get("features", [])
@@ -109,13 +102,13 @@ def main() -> None:
         raise RuntimeError(f"Foram geradas {n} subprefeituras; eram esperadas 17.")
     adicionar_pontos_representativos(territorios_fc)
 
-    avisos_dc = obter_avisos_com_fallback(anteriores, agora)
+    alertas_dc = obter_alertas_com_fallback(anteriores, agora)
     print(
-        "Defesa Civil: "
-        f"consultado={avisos_dc.get('consultado')}; "
-        f"estrutura_ok={avisos_dc.get('estrutura_ok')}; "
-        f"avisos na janela={len(avisos_dc.get('vigentes', []))}; "
-        f"estado={avisos_dc.get('estado_publicacao')}"
+        "POA Clima / Defesa Civil: "
+        f"consultado={alertas_dc.get('consultado')}; "
+        f"regiões={alertas_dc.get('total_regioes', 0)}; "
+        f"alertas vigentes={alertas_dc.get('total_alertas_vigentes', 0)}; "
+        f"estado={alertas_dc.get('estado_publicacao')}"
     )
 
     dados = {
@@ -127,7 +120,7 @@ def main() -> None:
         "resolucao_radiacao": "Horária; média do intervalo de 60 minutos precedente",
         "estacoes": estacoes_fc,
         "territorios": territorios_fc,
-        "avisos_defesa_civil": avisos_dc,
+        "alertas_defesa_civil": alertas_dc,
     }
     gravar_json_atomico(SAIDA, dados)
     print(f"Subprefeituras: {len(territorios_fc['features'])}.")
