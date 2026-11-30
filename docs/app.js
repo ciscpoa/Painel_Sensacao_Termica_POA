@@ -950,9 +950,62 @@
     extreme_risk: "roxo",
   };
 
-  // A posição dos marcadores da Defesa Civil é calculada no navegador a partir
-  // da geometria real de cada subprefeitura. O ponto escolhido permanece dentro
-  // do polígono e maximiza a distância às estações Helper e aos alertas vizinhos.
+  // Os alertas ficam no centro geométrico de cada subprefeitura. Só são
+  // deslocados quando o ícone coincide visualmente com um círculo de UTCI.
+  function centroideAnel(anel) {
+    if (!Array.isArray(anel) || anel.length < 4) return null;
+    let area2 = 0, cx = 0, cy = 0;
+    for (let i = 0; i < anel.length - 1; i++) {
+      const [x1, y1] = anel[i];
+      const [x2, y2] = anel[i + 1];
+      const cruzado = x1 * y2 - x2 * y1;
+      area2 += cruzado;
+      cx += (x1 + x2) * cruzado;
+      cy += (y1 + y2) * cruzado;
+    }
+    if (Math.abs(area2) < 1e-14) return null;
+    return {
+      ponto: [cx / (3 * area2), cy / (3 * area2)],
+      area: Math.abs(area2) / 2,
+    };
+  }
+
+  function centroideGeometria(geometria) {
+    if (!geometria) return null;
+    const polygons = geometria.type === "Polygon"
+      ? [geometria.coordinates]
+      : (geometria.type === "MultiPolygon" ? geometria.coordinates : []);
+    if (!polygons.length) return null;
+
+    let areaTotal = 0, somaX = 0, somaY = 0;
+    polygons.forEach((poligono) => {
+      if (!Array.isArray(poligono) || !poligono.length) return;
+      const externo = centroideAnel(poligono[0]);
+      if (!externo) return;
+      let areaLiquida = externo.area;
+      let xLiquido = externo.ponto[0] * externo.area;
+      let yLiquido = externo.ponto[1] * externo.area;
+
+      // Subtrai os vazios internos, quando existirem.
+      poligono.slice(1).forEach((buraco) => {
+        const centroBuraco = centroideAnel(buraco);
+        if (!centroBuraco) return;
+        areaLiquida -= centroBuraco.area;
+        xLiquido -= centroBuraco.ponto[0] * centroBuraco.area;
+        yLiquido -= centroBuraco.ponto[1] * centroBuraco.area;
+      });
+
+      if (areaLiquida > 0) {
+        areaTotal += areaLiquida;
+        somaX += xLiquido;
+        somaY += yLiquido;
+      }
+    });
+
+    if (areaTotal <= 0) return null;
+    return [somaX / areaTotal, somaY / areaTotal];
+  }
+
   function pontoDentroAnel(ponto, anel) {
     const x = ponto[0], y = ponto[1];
     let dentro = false;
@@ -967,7 +1020,7 @@
   }
 
   function pontoDentroGeometria(ponto, geometria) {
-    if (!geometria) return false;
+    if (!Array.isArray(ponto) || ponto.length < 2 || !geometria) return false;
     let polygons = [];
     if (geometria.type === "Polygon") polygons = [geometria.coordinates];
     else if (geometria.type === "MultiPolygon") polygons = geometria.coordinates;
@@ -975,7 +1028,6 @@
 
     return polygons.some((poligono) => {
       if (!poligono?.length || !pontoDentroAnel(ponto, poligono[0])) return false;
-      // Os anéis internos representam vazios (lagos/ilhas) e não podem receber marcador.
       return !poligono.slice(1).some((buraco) => pontoDentroAnel(ponto, buraco));
     });
   }
@@ -998,6 +1050,28 @@
     return { minLon, minLat, maxLon, maxLat };
   }
 
+  function pontoInternoMaisProximo(alvo, geometria, bounds, referencia) {
+    if (!alvo) return referencia && pontoDentroGeometria(referencia, geometria) ? referencia : null;
+    if (!bounds) return referencia;
+    let melhor = referencia && pontoDentroGeometria(referencia, geometria) ? referencia : null;
+    let menorDistancia = melhor ? distanciaMetros(melhor, alvo) : Infinity;
+    const n = 45;
+    for (let ix = 0; ix < n; ix++) {
+      const lon = bounds.minLon + ((ix + 0.5) / n) * (bounds.maxLon - bounds.minLon);
+      for (let iy = 0; iy < n; iy++) {
+        const lat = bounds.minLat + ((iy + 0.5) / n) * (bounds.maxLat - bounds.minLat);
+        const candidato = [lon, lat];
+        if (!pontoDentroGeometria(candidato, geometria)) continue;
+        const distancia = distanciaMetros(candidato, alvo);
+        if (distancia < menorDistancia) {
+          menorDistancia = distancia;
+          melhor = candidato;
+        }
+      }
+    }
+    return melhor || referencia;
+  }
+
   function distanciaMetros(a, b) {
     const latMedia = ((a[1] + b[1]) / 2) * Math.PI / 180;
     const dx = (a[0] - b[0]) * 111320 * Math.cos(latMedia);
@@ -1005,58 +1079,91 @@
     return Math.hypot(dx, dy);
   }
 
-  function distanciaMinima(ponto, lista) {
-    if (!lista.length) return Infinity;
-    let minima = Infinity;
-    for (const outro of lista) minima = Math.min(minima, distanciaMetros(ponto, outro));
-    return minima;
-  }
-
-  function escolherPontoAlerta(territorio, pontosEstacoes, pontosAlertasAlocados) {
+  function escolherPontoAlerta(territorio, pontosEstacoes) {
     const props = territorio.properties || {};
     const geometria = territorio.geometry;
-    const referencia = Array.isArray(props.ponto_mapa) ? props.ponto_mapa.map(Number) : null;
     const bounds = boundsGeometria(geometria);
-    if (!bounds || !pontoDentroGeometria(referencia || [], geometria)) return referencia;
+    const referencia = Array.isArray(props.ponto_mapa) ? props.ponto_mapa.map(Number) : null;
+    const centroCalculado = centroideGeometria(geometria);
 
-    const candidatos = [referencia];
-    const largura = bounds.maxLon - bounds.minLon;
-    const altura = bounds.maxLat - bounds.minLat;
-    // Grade de pontos internos: 21 x 21 por subprefeitura. A busca inclui
-    // diferentes partes de polígonos irregulares e evita depender de centroides.
-    const n = 21;
-    for (let ix = 0; ix < n; ix++) {
-      const lon = bounds.minLon + ((ix + 0.5) / n) * largura;
-      for (let iy = 0; iy < n; iy++) {
-        const lat = bounds.minLat + ((iy + 0.5) / n) * altura;
-        const candidato = [lon, lat];
-        if (pontoDentroGeometria(candidato, geometria)) candidatos.push(candidato);
+    // Usa o centroide verdadeiro sempre que estiver dentro do polígono.
+    // Em polígonos côncavos, ilhas ou áreas com furos, encontra o ponto interno
+    // mais próximo do centroide para não posicionar o alerta fora do território.
+    let centro = centroCalculado && pontoDentroGeometria(centroCalculado, geometria)
+      ? centroCalculado
+      : pontoInternoMaisProximo(centroCalculado || referencia, geometria, bounds, referencia);
+    if (!centro || !pontoDentroGeometria(centro, geometria)) return referencia;
+
+    // Antes do carregamento do mapa, não há projeção de tela confiável.
+    // A posição é recalculada no evento load e sempre que o mapa mudar de escala.
+    if (!mapaCarregado || !pontosEstacoes.length) return centro;
+
+    const centroPixel = map.project(centro);
+    const raioColisao = 35; // 18 px do círculo UTCI + semilargura do triângulo + folga.
+    let estacaoMaisProxima = null;
+    let menorDistanciaPixel = Infinity;
+    const estacoesPixel = pontosEstacoes.map((coordenada) => map.project(coordenada));
+    estacoesPixel.forEach((pixel, indice) => {
+      const distancia = Math.hypot(pixel.x - centroPixel.x, pixel.y - centroPixel.y);
+      if (distancia < menorDistanciaPixel) {
+        menorDistanciaPixel = distancia;
+        estacaoMaisProxima = { pixel, indice };
       }
-    }
+    });
 
-    let melhor = referencia;
-    let melhorScore = null;
-    for (const candidato of candidatos) {
-      const distanciaEstacao = distanciaMinima(candidato, pontosEstacoes);
-      const distanciaAlerta = distanciaMinima(candidato, pontosAlertasAlocados);
-      // Maximiza a distância ao obstáculo mais próximo (estação ou alerta já
-      // colocado), evitando que os dois tipos de marcador se sobreponham entre si.
-      const score = [
-        Math.min(distanciaEstacao, distanciaAlerta),
-        distanciaEstacao + distanciaAlerta * 0.1,
-        -distanciaMetros(candidato, referencia),
-      ];
-      if (!melhorScore || score.some((valor, i) => {
-        for (let k = 0; k < i; k++) {
-          if (Math.abs(score[k] - melhorScore[k]) > 0.01) return false;
-        }
-        return valor > melhorScore[i] + 0.01;
-      })) {
-        melhor = candidato;
+    // Se não houver colisão na tela, mantém o alerta exatamente no centro.
+    if (!estacaoMaisProxima || menorDistanciaPixel >= raioColisao) return centro;
+
+    // Se houver colisão, procura uma posição dentro da mesma subprefeitura,
+    // cerca de 44 px à direita do círculo UTCI, sem colidir com outra estação.
+    const estacaoPixel = estacaoMaisProxima.pixel;
+    const alvo = { x: estacaoPixel.x + 44, y: estacaoPixel.y };
+    let melhor = null, melhorScore = Infinity;
+
+    function avaliarCandidato(candidato) {
+      if (!pontoDentroGeometria(candidato, geometria)) return;
+      const pixel = map.project(candidato);
+      const dx = pixel.x - estacaoPixel.x;
+      const dy = pixel.y - estacaoPixel.y;
+      if (dx < 33 || dx > 100 || Math.abs(dy) > 42) return;
+
+      // O alerta deve ficar à direita da estação e não pode colidir com nenhuma
+      // outra estação Helper. A estação que motivou o deslocamento fica à esquerda.
+      for (let i = 0; i < estacoesPixel.length; i++) {
+        if (i === estacaoMaisProxima.indice) continue;
+        if (Math.hypot(pixel.x - estacoesPixel[i].x, pixel.y - estacoesPixel[i].y) < raioColisao) return;
+      }
+
+      const desvioAlvo = Math.hypot(pixel.x - alvo.x, (pixel.y - alvo.y) * 1.2);
+      const penalidadeCentro = Math.hypot(pixel.x - centroPixel.x, pixel.y - centroPixel.y) * 0.025;
+      const score = desvioAlvo + penalidadeCentro;
+      if (score < melhorScore) {
         melhorScore = score;
+        melhor = candidato;
       }
     }
-    return melhor;
+
+    // Primeiro testa posições diretas à direita da estação; se uma delas cair
+    // fora do território, a busca em grade encontra a alternativa interna mais próxima.
+    [40, 44, 48, 52, 58, 64, 72, 80].forEach((dx) => {
+      [0, -7, 7, -14, 14, -21, 21].forEach((dy) => {
+        const candidato = map.unproject([estacaoPixel.x + dx, estacaoPixel.y + dy]).toArray();
+        avaliarCandidato(candidato);
+      });
+    });
+
+    if (!melhor && bounds) {
+      const n = 55;
+      for (let ix = 0; ix < n; ix++) {
+        const lon = bounds.minLon + ((ix + 0.5) / n) * (bounds.maxLon - bounds.minLon);
+        for (let iy = 0; iy < n; iy++) {
+          const lat = bounds.minLat + ((iy + 0.5) / n) * (bounds.maxLat - bounds.minLat);
+          avaliarCandidato([lon, lat]);
+        }
+      }
+    }
+
+    return melhor || centro;
   }
 
   function construirAlertasSubprefeituras(fcTerritorios, dadosDC) {
@@ -1075,17 +1182,15 @@
       .filter((coordenada) => Array.isArray(coordenada) &&
         Number.isFinite(Number(coordenada[0])) && Number.isFinite(Number(coordenada[1])))
       .map((coordenada) => [Number(coordenada[0]), Number(coordenada[1])]);
-    const pontosAlertasAlocados = [];
     const territoriosOrdenados = [...fcTerritorios.features].sort((a, b) =>
       Number(a.properties?.NUM ?? 0) - Number(b.properties?.NUM ?? 0)
     );
 
     const features = territoriosOrdenados.map((territorio) => {
       const props = territorio.properties || {};
-      const coordenada = escolherPontoAlerta(territorio, pontosEstacoes, pontosAlertasAlocados);
+      const coordenada = escolherPontoAlerta(territorio, pontosEstacoes);
       if (!Array.isArray(coordenada) || coordenada.length < 2 ||
           !Number.isFinite(Number(coordenada[0])) || !Number.isFinite(Number(coordenada[1]))) return null;
-      pontosAlertasAlocados.push([Number(coordenada[0]), Number(coordenada[1])]);
 
       const numero = Number(props.NUM);
       const id = Number.isFinite(numero) ? numero : 0;
@@ -1648,8 +1753,29 @@
     }
   }
 
+  let reposicionamentoAlertasAgendado = false;
+  function agendarReposicionamentoAlertas() {
+    if (!mapaCarregado || !dadosEstacoesCarregados || reposicionamentoAlertasAgendado) return;
+    reposicionamentoAlertasAgendado = true;
+    requestAnimationFrame(() => {
+      reposicionamentoAlertasAgendado = false;
+      if (!mapaCarregado || !dadosEstacoesCarregados) return;
+      alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
+      registrarIconesDefesaCivil(alertasSubprefeiturasFC);
+      const fonteAlertas = map.getSource("defesa-civil-subprefeituras");
+      if (fonteAlertas) fonteAlertas.setData(alertasSubprefeiturasFC);
+    });
+  }
+
+  map.on("moveend", agendarReposicionamentoAlertas);
+  map.on("zoomend", agendarReposicionamentoAlertas);
+  map.on("resize", agendarReposicionamentoAlertas);
+
   map.on("load", () => {
     mapaCarregado = true;
+    if (dadosEstacoesCarregados) {
+      alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
+    }
     registrarCamadasBase();
     instalarImagemSatelite();
     instalarCamadasUTCI();
