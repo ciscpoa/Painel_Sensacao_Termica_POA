@@ -873,13 +873,11 @@
   let mapaEnquadrado = false;
   let enquadramentoAgendado = false;
   let atualizacaoEmAndamento = false;
-  let camadasBase = [];
   let eventosEstacoesRegistrados = false;
   let eventosDefesaCivilRegistrados = false;
 
   const RMPA = [[-52.22, -30.69], [-50.31, -29.42]];
   const ESTILO_RUAS = "https://tiles.openfreemap.org/styles/liberty";
-  const URL_SATELITE = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 
   // Corrige explicitamente o contraste dos popups em tema escuro e claro.
   if (!document.getElementById("popup-legivel-estilo")) {
@@ -1137,103 +1135,210 @@
     return Math.hypot(a.x - b.x, a.y - b.y);
   }
 
+  function distanciaPontoSegmentoTela(p, a, b) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const comprimento2 = dx * dx + dy * dy;
+    if (comprimento2 <= 1e-9) return distanciaTela(p, a);
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / comprimento2));
+    return distanciaTela(p, { x: a.x + t * dx, y: a.y + t * dy });
+  }
+
+  // Projeta todos os limites do polígono para pixels. Inclui os anéis internos
+  // (vazios) para que nenhum alerta seja colocado junto a uma margem ou lago.
+  function obterSegmentosBordaTela(geometria) {
+    const poligonos = geometria?.type === "Polygon"
+      ? [geometria.coordinates]
+      : geometria?.type === "MultiPolygon" ? geometria.coordinates : [];
+    const segmentos = [];
+    for (const poligono of poligonos) {
+      for (const anel of (poligono || [])) {
+        for (let i = 0; i < anel.length - 1; i++) {
+          const a = anel[i], b = anel[i + 1];
+          if (!Array.isArray(a) || !Array.isArray(b)) continue;
+          const pa = map.project([Number(a[0]), Number(a[1])]);
+          const pb = map.project([Number(b[0]), Number(b[1])]);
+          if (![pa.x, pa.y, pb.x, pb.y].every(Number.isFinite)) continue;
+          segmentos.push({ a: pa, b: pb });
+        }
+      }
+    }
+    return segmentos;
+  }
+
+  function distanciaMinimaBordaTela(ponto, segmentos) {
+    let menor = Infinity;
+    for (const segmento of segmentos) {
+      menor = Math.min(menor, distanciaPontoSegmentoTela(ponto, segmento.a, segmento.b));
+      if (menor <= 0.5) return 0;
+    }
+    return menor;
+  }
+
+  function limitesSegmentosTela(segmentos) {
+    if (!segmentos.length) return null;
+    const xs = [], ys = [];
+    for (const s of segmentos) {
+      xs.push(s.a.x, s.b.x);
+      ys.push(s.a.y, s.b.y);
+    }
+    return {
+      minX: Math.min(...xs), maxX: Math.max(...xs),
+      minY: Math.min(...ys), maxY: Math.max(...ys),
+    };
+  }
+
+  function escolherCentroComMargem(territorio, centro, segmentos, margemMinima) {
+    const geometria = territorio?.geometry;
+    const telaCentro = map.project(centro);
+    const margemCentro = distanciaMinimaBordaTela(telaCentro, segmentos);
+    if (pontoDentroGeometria(centro, geometria) && margemCentro >= margemMinima) return centro;
+
+    // Primeiro tenta pequenas correções em torno do centroide. A primeira
+    // coroa com espaço interno suficiente mantém o marcador visualmente central.
+    for (let raio = 4; raio <= 100; raio += 4) {
+      let melhor = null;
+      let melhorMargem = -Infinity;
+      for (let angulo = 0; angulo < 360; angulo += 15) {
+        const rad = angulo * Math.PI / 180;
+        const tela = {
+          x: telaCentro.x + raio * Math.cos(rad),
+          y: telaCentro.y + raio * Math.sin(rad),
+        };
+        const ll = map.unproject([tela.x, tela.y]);
+        const candidato = [ll.lng, ll.lat];
+        if (!pontoDentroGeometria(candidato, geometria)) continue;
+        const margem = distanciaMinimaBordaTela(tela, segmentos);
+        if (margem >= margemMinima && margem > melhorMargem) {
+          melhor = candidato;
+          melhorMargem = margem;
+        }
+      }
+      if (melhor) return melhor;
+    }
+
+    // Se o centro estiver numa área muito estreita, procura no território todo
+    // um ponto que respeite a margem e seja o mais próximo possível do centro.
+    const bounds = limitesSegmentosTela(segmentos);
+    if (!bounds) return centro;
+    let melhorSeguro = null;
+    let melhorDistancia = Infinity;
+    let melhorInterior = centro;
+    let maiorMargem = margemCentro;
+    const colunas = 30, linhas = 30;
+    for (let ix = 0; ix < colunas; ix++) {
+      const x = bounds.minX + ((ix + 0.5) / colunas) * (bounds.maxX - bounds.minX);
+      for (let iy = 0; iy < linhas; iy++) {
+        const y = bounds.minY + ((iy + 0.5) / linhas) * (bounds.maxY - bounds.minY);
+        const ll = map.unproject([x, y]);
+        const candidato = [ll.lng, ll.lat];
+        if (!pontoDentroGeometria(candidato, geometria)) continue;
+        const margem = distanciaMinimaBordaTela({ x, y }, segmentos);
+        const deslocamento = distanciaTela({ x, y }, telaCentro);
+        if (margem > maiorMargem) {
+          maiorMargem = margem;
+          melhorInterior = candidato;
+        }
+        if (margem >= margemMinima && deslocamento < melhorDistancia) {
+          melhorSeguro = candidato;
+          melhorDistancia = deslocamento;
+        }
+      }
+    }
+    return melhorSeguro || melhorInterior;
+  }
+
   function escolherPontoAlerta(territorio, pontosEstacoes, pontosAlertasAlocados) {
     const geometria = territorio?.geometry;
-    const centro = centroInternoSubprefeitura(territorio);
-    if (!centro || !mapaCarregado) return centro;
+    const centroide = centroInternoSubprefeitura(territorio);
+    if (!centroide || !mapaCarregado) return centroide;
 
-    const centroTela = map.project(centro);
+    const segmentos = obterSegmentosBordaTela(geometria);
+    if (!segmentos.length) return centroide;
+
+    // A margem é maior que a metade do ícone, mantendo um espaço visível
+    // entre o triângulo/círculo e o contorno da subprefeitura.
+    const MARGEM_BORDA_PX = 20;
+    const DISTANCIA_ESTACAO_PX = 42;
+    const DISTANCIA_ALERTA_PX = 38;
+    const centro = escolherCentroComMargem(territorio, centroide, segmentos, MARGEM_BORDA_PX);
+    const telaCentro = map.project(centro);
     const estacoesTela = pontosEstacoes.map((p) => map.project(p));
     const alertasTela = pontosAlertasAlocados.map((p) => map.project(p));
 
-    // Os círculos das estações têm raio de 15 px; o ícone da Defesa Civil
-    // ocupa aproximadamente 25 px. A separação mínima inclui uma margem visual.
-    const RAIO_COLISAO_ESTACAO = 39;
-    const RAIO_COLISAO_ALERTA = 30;
-
-    function avaliarPonto(tela) {
-      const distEstacao = estacoesTela.length
-        ? Math.min(...estacoesTela.map((p) => distanciaTela(tela, p)))
-        : Infinity;
-      const distAlerta = alertasTela.length
-        ? Math.min(...alertasTela.map((p) => distanciaTela(tela, p)))
-        : Infinity;
+    function avaliar(tela) {
+      const margemBorda = distanciaMinimaBordaTela(tela, segmentos);
+      const distanciaEstacao = estacoesTela.length
+        ? Math.min(...estacoesTela.map((p) => distanciaTela(tela, p))) : Infinity;
+      const distanciaAlerta = alertasTela.length
+        ? Math.min(...alertasTela.map((p) => distanciaTela(tela, p))) : Infinity;
       return {
-        livre: distEstacao >= RAIO_COLISAO_ESTACAO && distAlerta >= RAIO_COLISAO_ALERTA,
-        margem: Math.min(distEstacao - RAIO_COLISAO_ESTACAO, distAlerta - RAIO_COLISAO_ALERTA),
+        livre: margemBorda >= MARGEM_BORDA_PX &&
+          distanciaEstacao >= DISTANCIA_ESTACAO_PX &&
+          distanciaAlerta >= DISTANCIA_ALERTA_PX,
+        margemBorda,
+        distanciaEstacao,
+        distanciaAlerta,
       };
     }
 
-    if (avaliarPonto(centroTela).livre) return centro;
+    // Se o centro já estiver protegido das bordas e dos outros símbolos,
+    // não desloca: o marcador permanece no centro da subprefeitura.
+    if (avaliar(telaCentro).livre) return centro;
 
-    // Primeira tentativa: deslocamentos pequenos, exclusivamente à direita.
-    // O primeiro ponto que continuar dentro do polígono e ficar livre é usado.
-    const deslocamentos = [12, 18, 24, 30, 36, 42, 48, 56, 64, 74, 86, 100, 116, 134, 154, 176];
-    const ajustesVerticais = [0, -6, 6, -12, 12, -18, 18, -24, 24, -32, 32];
-    for (const dx of deslocamentos) {
+    // Havendo colisão, tenta apenas deslocamentos para a direita. Para cada
+    // deslocamento horizontal testa primeiro o alinhamento e depois pequenos
+    // ajustes verticais. O primeiro ponto livre é o menor deslocamento possível.
+    const ajustesVerticais = [0, -4, 4, -8, 8, -12, 12, -16, 16, -20, 20, -24, 24, -28, 28, -32, 32, -40, 40, -48, 48];
+    for (let dx = 4; dx <= 180; dx += 4) {
       for (const dy of ajustesVerticais) {
-        const lngLat = map.unproject([centroTela.x + dx, centroTela.y + dy]);
-        const candidato = [lngLat.lng, lngLat.lat];
+        const ll = map.unproject([telaCentro.x + dx, telaCentro.y + dy]);
+        const candidato = [ll.lng, ll.lat];
         if (!pontoDentroGeometria(candidato, geometria)) continue;
-        if (avaliarPonto(map.project(candidato)).livre) return candidato;
+        if (avaliar(map.project(candidato)).livre) return candidato;
       }
     }
 
-    // Se os deslocamentos lineares não couberem no território, procura em
-    // toda a parte à direita do centroide. Isso atende polígonos estreitos ou
-    // muito irregulares sem permitir que o marcador saia da subprefeitura.
-    const bounds = boundsGeometria(geometria);
+    // Polígonos estreitos/irregulares: busca somente à direita do centro,
+    // mantendo a margem interna e escolhendo a menor distância combinada.
+    const bounds = limitesSegmentosTela(segmentos);
     if (!bounds) return centro;
-    const cantos = [
-      [bounds.minLon, bounds.minLat], [bounds.minLon, bounds.maxLat],
-      [bounds.maxLon, bounds.minLat], [bounds.maxLon, bounds.maxLat],
-    ].map((p) => map.project(p));
-    const minX = Math.min(...cantos.map((p) => p.x));
-    const maxX = Math.max(...cantos.map((p) => p.x));
-    const minY = Math.min(...cantos.map((p) => p.y));
-    const maxY = Math.max(...cantos.map((p) => p.y));
-    const inicioX = Math.max(minX, centroTela.x + 3);
-    if (maxX <= inicioX) return centro;
+    const inicioX = Math.max(bounds.minX + 2, telaCentro.x + 4);
+    if (bounds.maxX <= inicioX) return centro;
 
     let melhorLivre = null;
-    let melhorDistancia = Infinity;
-    let melhorAlternativa = null;
-    let melhorMargem = -Infinity;
-    let melhorAlternativaDistancia = Infinity;
-    const colunas = 32;
-    const linhas = 36;
-
-    for (let ix = 0; ix <= colunas; ix++) {
-      const x = inicioX + ((ix + 0.5) / (colunas + 1)) * (maxX - inicioX);
-      for (let iy = 0; iy <= linhas; iy++) {
-        const y = minY + ((iy + 0.5) / (linhas + 1)) * (maxY - minY);
-        const lngLat = map.unproject([x, y]);
-        const candidato = [lngLat.lng, lngLat.lat];
+    let menorCusto = Infinity;
+    let melhorCompromisso = centro;
+    let melhorPontuacao = -Infinity;
+    const colunas = 42, linhas = 44;
+    for (let ix = 0; ix < colunas; ix++) {
+      const x = inicioX + ((ix + 0.5) / colunas) * (bounds.maxX - inicioX);
+      for (let iy = 0; iy < linhas; iy++) {
+        const y = bounds.minY + ((iy + 0.5) / linhas) * (bounds.maxY - bounds.minY);
+        const tela = { x, y };
+        const ll = map.unproject([x, y]);
+        const candidato = [ll.lng, ll.lat];
         if (!pontoDentroGeometria(candidato, geometria)) continue;
-
-        const tela = map.project(candidato);
-        // Proteção adicional: nunca aceitar um ponto que tenha passado para
-        // a esquerda do centro depois da conversão tela/coordenadas.
-        if (tela.x <= centroTela.x) continue;
-        const avaliacao = avaliarPonto(tela);
-        const deslocamento = distanciaTela(tela, centroTela);
-
-        if (avaliacao.livre && deslocamento < melhorDistancia) {
+        const av = avaliar(tela);
+        const dx = x - telaCentro.x;
+        if (dx <= 0) continue;
+        const custo = dx + Math.abs(y - telaCentro.y) * 0.45;
+        if (av.livre && custo < menorCusto) {
           melhorLivre = candidato;
-          melhorDistancia = deslocamento;
+          menorCusto = custo;
         }
-        if (avaliacao.margem > melhorMargem ||
-            (Math.abs(avaliacao.margem - melhorMargem) < 0.01 && deslocamento < melhorAlternativaDistancia)) {
-          melhorAlternativa = candidato;
-          melhorMargem = avaliacao.margem;
-          melhorAlternativaDistancia = deslocamento;
+        // Fallback para polígonos que não comportam toda a separação ideal:
+        // prioriza interior (margem), depois distância dos símbolos existentes.
+        const pontuacao = Math.min(av.margemBorda - MARGEM_BORDA_PX,
+          av.distanciaEstacao - DISTANCIA_ESTACAO_PX,
+          av.distanciaAlerta - DISTANCIA_ALERTA_PX) - custo * 0.015;
+        if (pontuacao > melhorPontuacao) {
+          melhorPontuacao = pontuacao;
+          melhorCompromisso = candidato;
         }
       }
     }
-
-    // Prioriza uma posição sem colisões; se o polígono não comportar a margem
-    // ideal, escolhe a posição à direita que mais reduz a sobreposição.
-    return melhorLivre || melhorAlternativa || centro;
+    return melhorLivre || melhorCompromisso;
   }
 
   function construirAlertasSubprefeituras(fcTerritorios, dadosDC) {
@@ -1568,62 +1673,6 @@
     });
   }
 
-  function registrarCamadasBase() {
-    // Guardamos somente as camadas originais do estilo Liberty. As camadas
-    // de UTCI, criadas abaixo, não entram nessa lista e nunca são ocultadas.
-    camadasBase = (map.getStyle().layers || []).map((layer) => ({
-      id: layer.id,
-      visibility: layer.layout?.visibility || "visible",
-    }));
-  }
-
-  function instalarImagemSatelite() {
-    if (!map.getSource("esri-imagery")) {
-      map.addSource("esri-imagery", {
-        type: "raster",
-        tiles: [URL_SATELITE],
-        tileSize: 256,
-        attribution: "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community",
-      });
-    }
-    if (!map.getLayer("satellite-base")) {
-      const layers = map.getStyle().layers || [];
-      const backgroundIndex = layers.findIndex((layer) => layer.type === "background");
-      let beforeId;
-      if (backgroundIndex >= 0) {
-        // Coloca a imagem imediatamente acima do fundo e abaixo das demais
-        // camadas-base. No modo satélite, as demais camadas-base ficam ocultas.
-        const proxima = layers[backgroundIndex + 1];
-        beforeId = proxima ? proxima.id : undefined;
-      } else {
-        beforeId = layers[0]?.id;
-      }
-      const camada = {
-        id: "satellite-base",
-        type: "raster",
-        source: "esri-imagery",
-        layout: { visibility: "none" },
-        paint: { "raster-opacity": 1 },
-      };
-      if (beforeId) map.addLayer(camada, beforeId);
-      else map.addLayer(camada);
-    }
-  }
-
-  function aplicarMapaBase(tipo) {
-    const satelite = tipo === "satellite";
-    camadasBase.forEach(({ id, visibility }) => {
-      if (map.getLayer(id)) {
-        const desejada = satelite ? "none" : visibility;
-        map.setLayoutProperty(id, "visibility", desejada);
-      }
-    });
-    if (map.getLayer("satellite-base")) {
-      map.setLayoutProperty("satellite-base", "visibility", satelite ? "visible" : "none");
-    }
-    // Não chama setStyle(): as fontes e camadas UTCI permanecem no mapa.
-  }
-
   function atualizarVisibilidadeTerritorios() {
     // Os polígonos das subprefeituras são parte permanente da leitura espacial.
     ["territories-fill", "territories-line"].forEach((id) => {
@@ -1695,7 +1744,7 @@
             "case",
             ["==", ["get", "utci_c"], null],
             "—",
-            ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°"],
+            ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°C"],
           ],
           "text-size": 11.5,
           "text-allow-overlap": true,
@@ -1721,7 +1770,7 @@
         source: "defesa-civil-subprefeituras",
         layout: {
           "icon-image": ["get", "icone"],
-          "icon-size": 0.68,
+          "icon-size": 0.60,
           "icon-anchor": "center",
           "icon-allow-overlap": true,
           "icon-ignore-placement": true,
@@ -1848,19 +1897,11 @@
     if (dadosEstacoesCarregados) {
       alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
     }
-    registrarCamadasBase();
-    instalarImagemSatelite();
     instalarCamadasUTCI();
-    aplicarMapaBase($("mapa-basemap")?.value || "liberty");
     ajustarEnquadramentoInicial();
     agendarReposicionamentoAlertas();
   });
 
-  $("mapa-basemap")?.addEventListener("change", (evento) => {
-    // Alterna apenas a visibilidade das camadas-base. Nenhuma camada customizada
-    // é removida, pois o estilo Liberty não é substituído.
-    aplicarMapaBase(evento.target.value);
-  });
 
   // Primeira leitura ao abrir a página e novas leituras a cada 15 minutos.
   atualizarDadosEstacoes();
