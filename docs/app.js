@@ -224,7 +224,7 @@
     ctx.fillStyle = d.cor_bg; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = d.cor_fg;
     ctx.font = '700 24px "Public Sans", sans-serif';
-    ctx.fillText("PAINEL DE CALOR DE PORTO ALEGRE", 60, 58);
+    ctx.fillText("PAINEL DE SENSAÇÃO TÉRMICA DE PORTO ALEGRE", 60, 58);
     ctx.textAlign = "right";
     ctx.font = '500 24px "Public Sans", sans-serif';
     ctx.fillText(`${rotuloDia(d)}, ${ddmmaaaa(d.data)}`, 1140, 58);
