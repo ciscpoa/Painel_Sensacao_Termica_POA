@@ -1,196 +1,232 @@
 # -*- coding: utf-8 -*-
-"""Coleta os avisos publicados pela Defesa Civil de Porto Alegre.
+"""Coleta os alertas regionais ativos do POA Clima / Defesa Civil de Porto Alegre.
 
-A página municipal informa a data de publicação, título e, quando declarada
-no próprio título, a cor do alerta. Ela não fornece vigência horária nem
-associação individual a cada subprefeitura. Por isso, a janela de dois dias
-abaixo é uma regra operacional do coletor, e não uma vigência oficial.
+A rota usada é a mesma rota pública de alertas agrupados por região consumida
+pelo aplicativo POA Clima. Cada registro traz `order`, `name` e `alert`.
+O `order` identifica uma das 17 regiões do mapa e é associado ao NUM do rop.shp.
+
+Falha de consulta ou estrutura incompleta nunca é convertida em "sem risco".
 """
 from __future__ import annotations
 
-import os
-import re
-import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from typing import Any
-from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
 import requests
-from bs4 import BeautifulSoup, NavigableString, Tag
+from bs4 import BeautifulSoup
 
-URL_AVISOS_DEFESA_CIVIL = os.environ.get(
-    "URL_AVISOS_DEFESA_CIVIL",
-    "https://prefeitura.poa.br/defesa-civil/avisos-e-alertas",
-)
-VIGENCIA_DIAS = 2
-TIMEOUT_S = 20
 FUSO_POA = ZoneInfo("America/Sao_Paulo")
-_CABECALHOS = {
-    "User-Agent": (
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/126.0 Safari/537.36"
-    ),
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "pt-BR,pt;q=0.9",
+URL_POACLIMA = "https://prefeitura.poa.br/poaclima/"
+URL_APLICATIVO = "https://clima.helpertecnologia.com.br/poadc"
+URL_API_ALERTAS = (
+    "https://api.helpertecnologia.com.br/defesa-civil/bff/climate/alert/"
+    "public/poadc/grouped-by-region"
+)
+TIMEOUT_S = 25
+TENTATIVAS = 3
+
+NIVEIS = {
+    "noRisk": {"estado": "sem_aviso", "rotulo": "Sem risco (monitoramento)"},
+    "attention_notice": {"estado": "amarelo", "rotulo": "Aviso de atenção"},
+    "high_risk": {"estado": "laranja", "rotulo": "Alerta de risco alto"},
+    "very_high_risk": {"estado": "vermelho", "rotulo": "Alerta de risco muito alto"},
+    "extreme_risk": {"estado": "roxo", "rotulo": "Alerta de risco extremo"},
 }
-_MESES = {
-    "janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio": 5,
-    "junho": 6, "julho": 7, "agosto": 8, "setembro": 9,
-    "outubro": 10, "novembro": 11, "dezembro": 12,
-}
-_RE_ANO = re.compile(r"alertas\s+emitidos\s+em\s+(20\d{2})", re.I)
-_RE_DATA = re.compile(r"(\d{1,2})\s*/\s*(\d{1,2})")
-_RE_COR = re.compile(r"\b(vermelh[oa]|laranja|amarel[oa])\b", re.I)
 
 
-def _sem_acento(texto: str) -> str:
-    return "".join(
-        c for c in unicodedata.normalize("NFD", texto)
-        if unicodedata.category(c) != "Mn"
-    ).lower().strip()
+def _agora_local(agora: datetime | None = None) -> datetime:
+    if agora is None:
+        return datetime.now(FUSO_POA)
+    if agora.tzinfo is None:
+        return agora.replace(tzinfo=FUSO_POA)
+    return agora.astimezone(FUSO_POA)
 
 
-def _limpar_titulo(texto: str) -> str:
-    t = re.sub(r"[-–—]?\s*\d{1,2}\s*/\s*\d{1,2}\s*$", "", texto).strip()
-    return re.sub(r"\s{2,}", " ", t).strip(" -–—·")
+def _parse_data(valor: Any, campo: str) -> tuple[datetime, bool]:
+    if not isinstance(valor, str) or not valor.strip():
+        raise ValueError(f"Campo {campo} ausente no alerta regional.")
+    texto = valor.strip().replace("Z", "+00:00")
+    try:
+        instante = datetime.fromisoformat(texto)
+    except ValueError as exc:
+        raise ValueError(f"Campo {campo} possui data inválida: {valor!r}") from exc
+    assumiu_fuso = instante.tzinfo is None
+    if assumiu_fuso:
+        instante = instante.replace(tzinfo=FUSO_POA)
+    return instante.astimezone(FUSO_POA), assumiu_fuso
 
 
-def _parse_pagina(html: str, url_base: str = URL_AVISOS_DEFESA_CIVIL) -> list[dict[str, Any]]:
-    """Percorre o HTML em ordem, herdando ano da seção e mês do parágrafo."""
-    soup = BeautifulSoup(html, "html.parser")
-    avisos: list[dict[str, Any]] = []
-    ano_atual: int | None = None
-    mes_atual: int | None = None
+def _texto_seguro(valor: Any, limite: int = 4000) -> str:
+    if valor is None:
+        return ""
+    if not isinstance(valor, str):
+        raise ValueError("Descrição do alerta regional não é texto.")
+    sopa = BeautifulSoup(valor, "html.parser")
+    for tag in sopa(("script", "style", "noscript")):
+        tag.decompose()
+    texto = " ".join(sopa.get_text(" ", strip=True).split())
+    return texto[:limite]
 
-    def marcar(texto: str) -> None:
-        nonlocal ano_atual, mes_atual
-        m_ano = _RE_ANO.search(texto)
-        if m_ano:
-            ano_atual = int(m_ano.group(1))
-            mes_atual = None
-            return
-        chave = _sem_acento(texto).strip(" :*.-–—")
-        if chave in _MESES:
-            mes_atual = _MESES[chave]
 
-    for no in soup.descendants:
-        if isinstance(no, NavigableString):
-            texto = str(no).strip()
-            if texto:
-                marcar(texto)
-            continue
-        if not isinstance(no, Tag):
-            continue
-        if no.name in ("h1", "h2", "h3", "h4", "strong", "b"):
-            marcar(no.get_text(" ", strip=True))
-            continue
-        if no.name != "a" or not no.get("href"):
-            continue
+def normalizar_alertas_por_regiao(payload: Any, agora: datetime | None = None) -> dict[str, Any]:
+    """Valida e normaliza uma resposta com as 17 regiões do POA Clima."""
+    agora = _agora_local(agora)
+    if not isinstance(payload, list) or len(payload) != 17:
+        raise ValueError("POA Clima não retornou a lista completa das 17 regiões.")
 
-        rotulo = no.get_text(" ", strip=True)
-        alvo = _sem_acento(rotulo)
-        if not rotulo or ("alerta" not in alvo and "aviso" not in alvo):
-            continue
-        if ano_atual is None or mes_atual is None:
-            continue
+    vistos: set[int] = set()
+    regioes: list[dict[str, Any]] = []
+    total_alertas = 0
+    total_ativos = 0
 
-        vizinho = BeautifulSoup(
-            "".join(str(s) for s in no.next_siblings)[:60], "html.parser"
-        ).get_text(" ", strip=True)[:6]
-        m_data = None
-        for candidato in (rotulo, rotulo + vizinho):
-            for m in _RE_DATA.finditer(candidato):
-                if 1 <= int(m.group(1)) <= 31 and 1 <= int(m.group(2)) <= 12:
-                    m_data = m
-            if m_data:
-                break
-        if not m_data:
-            continue
+    for bruto in payload:
+        if not isinstance(bruto, dict):
+            raise ValueError("Registro de região do POA Clima não é um objeto.")
+        ordem = bruto.get("order")
+        if type(ordem) is not int or ordem < 1 or ordem > 17 or ordem in vistos:
+            raise ValueError("Identificadores order ausentes, duplicados ou fora de 1–17.")
+        nome = bruto.get("name")
+        if not isinstance(nome, str) or not nome.strip():
+            raise ValueError(f"Região {ordem} sem nome válido.")
+        vistos.add(ordem)
 
-        dia, mes = int(m_data.group(1)), int(m_data.group(2))
-        try:
-            quando = date(ano_atual, mes, dia)
-        except ValueError:
-            continue
-        m_cor = _RE_COR.search(rotulo)
-        avisos.append({
-            "data": quando.isoformat(),
-            "data_br": quando.strftime("%d/%m/%Y"),
-            "titulo": _limpar_titulo(rotulo),
-            "cor_declarada": _sem_acento(m_cor.group(1)) if m_cor else None,
-            "url": urljoin(url_base, no["href"]),
-            "ano": ano_atual,
+        alerta_bruto = bruto.get("alert")
+        alerta: dict[str, Any] | None = None
+        criticality = "noRisk"
+        estado = "sem_aviso"
+        rotulo = NIVEIS["noRisk"]["rotulo"]
+
+        if alerta_bruto is not None:
+            if not isinstance(alerta_bruto, dict):
+                raise ValueError(f"Alerta inválido na região {ordem}.")
+            criticality = str(alerta_bruto.get("criticality") or "")
+            if criticality not in NIVEIS:
+                # Não converte nível desconhecido em verde; a região ficará cinza.
+                criticality = "unknown"
+                estado = "indefinido"
+                rotulo = "Nível de risco não reconhecido"
+            elif criticality == "noRisk":
+                estado = "sem_aviso"
+                rotulo = NIVEIS[criticality]["rotulo"]
+            else:
+                inicio, fuso_inicio_assumido = _parse_data(alerta_bruto.get("start_date"), "start_date")
+                fim, fuso_fim_assumido = _parse_data(alerta_bruto.get("end_date"), "end_date")
+                if fim <= inicio:
+                    raise ValueError(f"Vigência inválida na região {ordem}.")
+                tipos_brutos = alerta_bruto.get("alert_types") or []
+                if not isinstance(tipos_brutos, list):
+                    raise ValueError(f"alert_types inválido na região {ordem}.")
+                tipos: list[str] = []
+                for item in tipos_brutos:
+                    if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                        raise ValueError(f"Tipo de alerta inválido na região {ordem}.")
+                    tipo = " ".join(item["name"].split())[:160]
+                    if tipo and tipo not in tipos:
+                        tipos.append(tipo)
+
+                descricao = _texto_seguro(alerta_bruto.get("alert_description"))
+                if fim <= agora:
+                    # O alerta terminou: não permanece colorindo a região.
+                    estado = "sem_aviso"
+                    criticality = "noRisk"
+                    rotulo = NIVEIS["noRisk"]["rotulo"]
+                else:
+                    nivel = NIVEIS[criticality]
+                    estado = nivel["estado"]
+                    rotulo = nivel["rotulo"]
+                    total_alertas += 1
+                    if inicio <= agora < fim:
+                        total_ativos += 1
+                    alerta = {
+                        "criticality": criticality,
+                        "rotulo": rotulo,
+                        "inicio": inicio.isoformat(timespec="minutes"),
+                        "fim": fim.isoformat(timespec="minutes"),
+                        "ativo_agora": inicio <= agora < fim,
+                        "futuro": inicio > agora,
+                        "fuso_assumido": fuso_inicio_assumido or fuso_fim_assumido,
+                        "tipos": tipos,
+                        "descricao": descricao,
+                        "id": str(alerta_bruto.get("id") or ""),
+                    }
+
+        regioes.append({
+            "NUM": ordem,
+            "NOME_POACLIMA": nome.strip()[:120],
+            "criticality": criticality,
+            "estado": estado,
+            "rotulo": rotulo,
+            "alerta": alerta,
         })
 
-    vistos: set[tuple[str, str]] = set()
-    unicos: list[dict[str, Any]] = []
-    for aviso in sorted(avisos, key=lambda x: x["data"], reverse=True):
-        chave = (aviso["data"], aviso["url"])
-        if chave not in vistos:
-            vistos.add(chave)
-            unicos.append(aviso)
-    return unicos
+    if vistos != set(range(1, 18)):
+        faltantes = sorted(set(range(1, 18)) - vistos)
+        raise ValueError(f"POA Clima não retornou todas as regiões; faltantes: {faltantes}.")
 
-
-def coletar_avisos_defesa_civil(hoje: date | None = None) -> dict[str, Any]:
-    """Retorna avisos recentes e seu estado de consulta, sem inventar severidade.
-
-    A lista `vigentes` segue a janela operacional de publicação de hoje/ontem
-    e avisos futuros. Uma consulta vazia ou com estrutura inesperada é marcada
-    como não validada, para não ser confundida com ausência de risco.
-    """
-    agora = datetime.now(FUSO_POA)
-    hoje = hoje or agora.date()
-    resultado: dict[str, Any] = {
-        "vigentes": [], "ultimo": None, "total": 0, "total_ano": 0,
-        "consultado": False, "estrutura_ok": False,
-        "fonte": "Defesa Civil de Porto Alegre",
-        "url": URL_AVISOS_DEFESA_CIVIL,
+    regioes.sort(key=lambda item: item["NUM"])
+    return {
+        "consultado": True,
+        "estrutura_ok": True,
+        "estado_publicacao": "atualizado",
+        "fonte": "POA Clima / Defesa Civil de Porto Alegre",
+        "url": URL_POACLIMA,
+        "url_api": URL_API_ALERTAS,
         "verificado_em": agora.isoformat(timespec="seconds"),
-        "regra_janela_dias": VIGENCIA_DIAS,
-        "observacao": (
-            "A fonte informa data de publicação, não horário oficial de vigência "
-            "nem recorte por subprefeitura."
-        ),
+        "regra": "Alertas por região, conforme criticality e start_date/end_date publicados pelo POA Clima.",
+        "total_regioes": len(regioes),
+        "total_alertas_vigentes": total_alertas,
+        "total_alertas_ativos_agora": total_ativos,
+        "regioes": regioes,
     }
+
+
+def coletar_alertas_defesa_civil(
+    agora: datetime | None = None,
+    tentativas: int = TENTATIVAS,
+    timeout: int = TIMEOUT_S,
+    session: requests.Session | None = None,
+) -> dict[str, Any]:
+    """Consulta a API regional do POA Clima; falha é sinalizada, nunca vira verde."""
+    agora = _agora_local(agora)
+    headers = {
+        "Accept": "application/json",
+        "Origin": "https://clima.helpertecnologia.com.br",
+        "Referer": URL_APLICATIVO,
+        "x-timezone": "America/Sao_Paulo",
+        "User-Agent": "CISC-Painel-Sensacao-Termica/1.0",
+    }
+    cliente = session or requests.Session()
+    ultimo_erro: str | None = None
     try:
-        resposta = requests.get(
-            URL_AVISOS_DEFESA_CIVIL, timeout=TIMEOUT_S, headers=_CABECALHOS
-        )
-        resposta.raise_for_status()
-    except Exception as exc:
-        resultado["erro"] = f"Falha ao consultar a página: {exc}"
-        print(f"[Defesa Civil] {resultado['erro']}")
-        return resultado
-
-    try:
-        avisos = _parse_pagina(resposta.text, resposta.url or URL_AVISOS_DEFESA_CIVIL)
-    except Exception as exc:
-        resultado["erro"] = f"Falha ao interpretar a página: {exc}"
-        print(f"[Defesa Civil] {resultado['erro']}")
-        return resultado
-
-    resultado["consultado"] = True
-    resultado["total"] = len(avisos)
-    resultado["total_ano"] = sum(1 for a in avisos if a["ano"] == hoje.year)
-    resultado["estrutura_ok"] = len(avisos) > 0
-    if not resultado["estrutura_ok"]:
-        resultado["erro"] = "Nenhum aviso foi interpretado; estrutura da página não validada."
-        print(
-            "[Defesa Civil] NENHUM aviso interpretado. "
-            f"HTML={len(resposta.text)} chars; links={resposta.text.count('<a ')}"
-        )
-        return resultado
-
-    limite = hoje - timedelta(days=VIGENCIA_DIAS - 1)
-    resultado["vigentes"] = [
-        a for a in avisos
-        if (data_aviso := date.fromisoformat(a["data"])) > hoje or data_aviso >= limite
-    ]
-    resultado["ultimo"] = avisos[0] if avisos else None
-    print(
-        f"[Defesa Civil] {len(resultado['vigentes'])} aviso(s) na janela; "
-        f"{resultado['total']} aviso(s) interpretado(s)."
-    )
-    return resultado
+        for tentativa in range(1, max(1, tentativas) + 1):
+            try:
+                resposta = cliente.get(URL_API_ALERTAS, headers=headers, timeout=timeout)
+                resposta.raise_for_status()
+                resultado = normalizar_alertas_por_regiao(resposta.json(), agora=agora)
+                print(
+                    "[POA Clima] 17 regiões validadas; "
+                    f"{resultado['total_alertas_vigentes']} alerta(s) com vigência futura/atual; "
+                    f"{resultado['total_alertas_ativos_agora']} ativo(s) neste instante."
+                )
+                return resultado
+            except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
+                ultimo_erro = str(exc)
+                print(f"[POA Clima] tentativa {tentativa}/{tentativas} falhou: {ultimo_erro}")
+        return {
+            "consultado": False,
+            "estrutura_ok": False,
+            "estado_publicacao": "nao_validado",
+            "fonte": "POA Clima / Defesa Civil de Porto Alegre",
+            "url": URL_POACLIMA,
+            "url_api": URL_API_ALERTAS,
+            "verificado_em": agora.isoformat(timespec="seconds"),
+            "total_regioes": 0,
+            "total_alertas_vigentes": 0,
+            "total_alertas_ativos_agora": 0,
+            "regioes": [],
+            "erro": ultimo_erro or "Não foi possível consultar os alertas regionais.",
+        }
+    finally:
+        if session is None:
+            cliente.close()
