@@ -1,15 +1,17 @@
-"""Coleta as estações Helper, calcula Tmrt/UTCI e atualiza docs/dados/estacoes.json."""
+"""Atualiza estações Helper, subprefeituras e avisos da Defesa Civil."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 import json
-import math
 import os
 from pathlib import Path
 import tempfile
 from zoneinfo import ZoneInfo
 
+from shapely.geometry import shape
+
 from calor import estacoes
+from calor.defesa_civil import coletar_avisos_defesa_civil
 
 ROOT = Path(__file__).resolve().parent
 SAIDA = ROOT / "docs" / "dados" / "estacoes.json"
@@ -23,39 +25,98 @@ def gravar_json_atomico(caminho: Path, dados: dict) -> None:
     texto = json.dumps(dados, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     fd, temporario = tempfile.mkstemp(prefix="estacoes_", suffix=".tmp", dir=caminho.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(texto)
-            f.flush()
-            os.fsync(f.fileno())
+        with os.fdopen(fd, "w", encoding="utf-8") as arquivo:
+            arquivo.write(texto)
+            arquivo.flush()
+            os.fsync(arquivo.fileno())
         os.replace(temporario, caminho)
     finally:
         if os.path.exists(temporario):
             os.unlink(temporario)
 
 
+def carregar_arquivo_anterior() -> dict:
+    try:
+        with SAIDA.open("r", encoding="utf-8") as arquivo:
+            dados = json.load(arquivo)
+        return dados if isinstance(dados, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def adicionar_pontos_representativos(territorios_fc: dict) -> None:
+    """Adiciona um ponto garantidamente interno a cada subprefeitura."""
+    for feature in territorios_fc.get("features", []):
+        geometria = feature.get("geometry")
+        if not geometria:
+            continue
+        ponto = shape(geometria).representative_point()
+        feature.setdefault("properties", {})["ponto_mapa"] = [
+            round(float(ponto.x), 7), round(float(ponto.y), 7)
+        ]
+
+
+def obter_avisos_com_fallback(anteriores: dict, agora: datetime) -> dict:
+    antigos = anteriores.get("avisos_defesa_civil")
+    novo = coletar_avisos_defesa_civil(hoje=agora.date())
+    if novo.get("consultado") and novo.get("estrutura_ok"):
+        novo["estado_publicacao"] = "atualizado"
+        return novo
+
+    # Se a página mudar ou ficar indisponível, preserva o último aviso validado.
+    if isinstance(antigos, dict) and antigos.get("consultado") and antigos.get("estrutura_ok"):
+        preservado = dict(antigos)
+        dias = int(preservado.get("regra_janela_dias", 2) or 2)
+        limite = agora.date() - timedelta(days=max(1, dias) - 1)
+        vigentes_antigos = preservado.get("vigentes", [])
+        preservado["vigentes"] = [
+            aviso for aviso in vigentes_antigos
+            if aviso.get("data") and (
+                date.fromisoformat(aviso["data"]) > agora.date()
+                or date.fromisoformat(aviso["data"]) >= limite
+            )
+        ]
+        preservado["estado_publicacao"] = "ultima_leitura_validada"
+        preservado["ultima_tentativa_em"] = agora.isoformat(timespec="seconds")
+        preservado["erro_ultima_tentativa"] = novo.get("erro", "Falha na validação da página.")
+        return preservado
+
+    novo["estado_publicacao"] = "nao_validado"
+    return novo
+
+
 def main() -> None:
     agora = datetime.now(FUSO_POA)
-    print(f"Atualizando estações em {agora.isoformat(timespec='seconds')}...")
+    anteriores = carregar_arquivo_anterior()
+    print(f"Atualizando estações e avisos em {agora.isoformat(timespec='seconds')}...")
 
     estacoes_fc = estacoes.coletar_estacoes_helper()
     features = estacoes_fc.get("features", [])
     validas = [f for f in features if f.get("properties", {}).get("utci_c") is not None]
     print(f"Helper: {len(features)} pontos; {len(validas)} com UTCI válido.")
-
     if len(features) != len(estacoes.HELPER_STATIONS):
         raise RuntimeError(
             f"A Helper retornou {len(features)} estações; esperadas {len(estacoes.HELPER_STATIONS)}."
         )
     if len(validas) < MIN_ESTACOES_VALIDAS:
         raise RuntimeError(
-            f"Somente {len(validas)} estações possuem UTCI válido; mínimo para publicar: {MIN_ESTACOES_VALIDAS}. "
-            "O arquivo anterior será preservado."
+            f"Somente {len(validas)} estações possuem UTCI válido; mínimo: {MIN_ESTACOES_VALIDAS}."
         )
 
     territorios_fc = estacoes.atribuir_territorios(SHAPEFILE, estacoes_fc)
     if not territorios_fc or len(territorios_fc.get("features", [])) != 17:
         n = len(territorios_fc.get("features", [])) if territorios_fc else 0
-        raise RuntimeError(f"Foram geradas {n} subprefeituras; eram esperadas 17. Arquivo anterior preservado.")
+        raise RuntimeError(f"Foram geradas {n} subprefeituras; eram esperadas 17.")
+    adicionar_pontos_representativos(territorios_fc)
+
+    avisos_dc = obter_avisos_com_fallback(anteriores, agora)
+    print(
+        "Defesa Civil: "
+        f"consultado={avisos_dc.get('consultado')}; "
+        f"estrutura_ok={avisos_dc.get('estrutura_ok')}; "
+        f"avisos na janela={len(avisos_dc.get('vigentes', []))}; "
+        f"estado={avisos_dc.get('estado_publicacao')}"
+    )
 
     dados = {
         "atualizado_em": agora.isoformat(timespec="seconds"),
@@ -66,6 +127,7 @@ def main() -> None:
         "resolucao_radiacao": "Horária; média do intervalo de 60 minutos precedente",
         "estacoes": estacoes_fc,
         "territorios": territorios_fc,
+        "avisos_defesa_civil": avisos_dc,
     }
     gravar_json_atomico(SAIDA, dados)
     print(f"Subprefeituras: {len(territorios_fc['features'])}.")
