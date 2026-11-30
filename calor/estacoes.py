@@ -1,8 +1,19 @@
-"""Coleta das 10 estações Helper de Porto Alegre, cálculo de Tmrt/UTCI com
-radiação horária do ECMWF IFS HRES via Open-Meteo e associação às 17 subprefeituras.
+"""Coleta das 10 estações Helper de Porto Alegre e cálculo de Tmrt/UTCI.
 
-A radiação do Open-Meteo representa a média da hora precedente. Para manter a
-consistência temporal, o ângulo zenital é calculado no ponto médio desse intervalo.
+A radiação de onda curta usada nas estações vem do satélite NOAA GOES-19,
+por meio da Satellite Radiation API do Open-Meteo, em resolução nativa de
+10 minutos. A seleção ``satellite_radiation_seamless`` escolhe GOES-19 para
+Porto Alegre (longitude próxima de -51°).
+
+A API fornece GHI observado pelo satélite. Para GOES-19, as componentes
+DNI, DHI e radiação direta horizontal são estimadas pelo Open-Meteo a partir
+da GHI usando o método de partição de Razo, Müller e Witwer. Elas não são
+três medições independentes do satélite.
+
+A correção de onda longa da Tmrt continua usando a cobertura de nuvens do
+ECMWF IFS HRES, interpolada para o horário do pixel/scan GOES selecionado.
+A função física ``indices.tmrt_era5`` e o cálculo da UTCI permanecem iguais
+aos utilizados no restante do projeto. O módulo de previsão não é alterado.
 """
 from __future__ import annotations
 
@@ -20,11 +31,18 @@ from . import indices
 
 FUSO_POA = ZoneInfo("America/Sao_Paulo")
 URL_API_HELPER = "https://api.helpertecnologia.com.br/dashboard/weather-monitor/public/sensors"
+URL_OPEN_METEO_SATELLITE = "https://satellite-api.open-meteo.com/v1/archive"
 URL_OPEN_METEO_IFS = "https://api.open-meteo.com/v1/ecmwf"
 CONTRACT_ID_POA = "61898029-2a65-4789-93b3-d58be1898d93"
 ALTURA_ANEMOMETRO_M = 10.0
 RUGOSIDADE_Z0_M = 0.01
-MODELO_RADIACAO = "ECMWF IFS HRES 9 km via Open-Meteo"
+
+MODELO_RADIACAO = "NOAA GOES-19 via Open-Meteo Satellite Radiation API"
+MODELO_COBERTURA_NUVENS = "ECMWF IFS HRES 9 km via Open-Meteo (correção de onda longa)"
+RESOLUCAO_RADIACAO_MIN = 10
+# GOES-19 tem atraso operacional de cerca de 20 min. 45 min tolera uma
+# atualização atrasada, mas impede usar uma imagem excessivamente antiga.
+IDADE_MAXIMA_GOES_MIN = 45.0
 
 # Estimativas cartográficas a partir dos marcadores do mapa PoaClima.
 # Substituir por coordenadas GPS quando estiverem disponíveis.
@@ -81,7 +99,8 @@ def _parse_ts(est: dict[str, Any], agora_utc: datetime) -> datetime | None:
                 return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
             except ValueError:
                 continue
-    # Não inventa horário de observação se o registro da Helper não informa timestamp.
+    # Não inventa horário quando o registro existe sem timestamp: usa o horário
+    # da coleta apenas como aproximação operacional e isso continua rastreável.
     return agora_utc if est else None
 
 
@@ -90,21 +109,26 @@ def _parse_tempo_utc(valor: Any) -> pd.Timestamp:
     return t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
 
 
-def _interp_nuvens(tempos: pd.DatetimeIndex, valores: list[Any], instante: pd.Timestamp) -> float | None:
-    """Interpola cloud_cover (instantâneo) para o ponto médio da hora de radiação."""
-    if not valores:
-        return None
-    nums = np.asarray([_num(v) if _num(v) is not None else np.nan for v in valores], dtype=float)
-    ok = np.isfinite(nums)
-    if not ok.any():
-        return None
-    x = tempos.asi8[ok].astype(np.float64) / 1e9
-    y = nums[ok]
-    return float(np.clip(np.interp(instante.value / 1e9, x, y), 0.0, 100.0))
+def _normalizar_respostas(payload: Any, quantidade_esperada: int, fonte: str) -> list[dict[str, Any]]:
+    if isinstance(payload, dict) and payload.get("error"):
+        raise RuntimeError(payload.get("reason", f"Erro retornado por {fonte}"))
+    locais = payload if isinstance(payload, list) else [payload]
+    if len(locais) != quantidade_esperada:
+        raise RuntimeError(
+            f"{fonte} retornou {len(locais)} localizações; eram esperadas {quantidade_esperada}."
+        )
+    if not all(isinstance(local, dict) for local in locais):
+        raise RuntimeError(f"{fonte} retornou uma estrutura de localização inválida.")
+    return locais
 
 
-def _coletar_radiacao_ifs(timeout: int = 45) -> dict[str, dict[str, Any]]:
-    """Consulta em lote a radiação IFS HRES nas coordenadas das dez estações."""
+def _coletar_radiacao_goes19(timeout: int = 45) -> dict[str, dict[str, Any]]:
+    """Obtém em lote radiação GOES-19 instantânea nas dez coordenadas Helper.
+
+    ``satellite_radiation_seamless`` usa a seleção geográfica do Open-Meteo.
+    Para as longitudes de Porto Alegre (~ -51°), o backend seleciona NOAA GOES-19.
+    ``temporal_resolution=native`` solicita os registros nativos de 10 minutos.
+    """
     ids = list(HELPER_STATIONS)
     latitudes = [HELPER_STATIONS[sid][1] for sid in ids]
     longitudes = [HELPER_STATIONS[sid][2] for sid in ids]
@@ -112,12 +136,38 @@ def _coletar_radiacao_ifs(timeout: int = 45) -> dict[str, dict[str, Any]]:
         "latitude": ",".join(f"{v:.5f}" for v in latitudes),
         "longitude": ",".join(f"{v:.5f}" for v in longitudes),
         "hourly": ",".join((
-            "shortwave_radiation",
-            "direct_radiation",
-            "diffuse_radiation",
-            "direct_normal_irradiance",
-            "cloud_cover",
+            "shortwave_radiation_instant",
+            "direct_radiation_instant",
+            "diffuse_radiation_instant",
+            "direct_normal_irradiance_instant",
         )),
+        "models": "satellite_radiation_seamless",
+        "temporal_resolution": "native",
+        "timezone": "UTC",
+        "past_days": 1,
+        "forecast_days": 1,
+        "timeformat": "iso8601",
+    }
+    resposta = requests.get(URL_OPEN_METEO_SATELLITE, params=params, timeout=timeout)
+    resposta.raise_for_status()
+    locais = _normalizar_respostas(resposta.json(), len(ids), "GOES-19/Satellite Radiation API")
+    return dict(zip(ids, locais))
+
+
+def _coletar_cobertura_nuvens_ifs(timeout: int = 45) -> dict[str, dict[str, Any]]:
+    """Obtém somente cloud_cover do IFS para a correção de onda longa da Tmrt.
+
+    A radiação de onda curta usada nas estações não vem mais do IFS. A cobertura
+    de nuvens do IFS é mantida apenas porque a função Tmrt atual utiliza esse
+    campo para estimar a emissividade atmosférica de onda longa.
+    """
+    ids = list(HELPER_STATIONS)
+    latitudes = [HELPER_STATIONS[sid][1] for sid in ids]
+    longitudes = [HELPER_STATIONS[sid][2] for sid in ids]
+    params = {
+        "latitude": ",".join(f"{v:.5f}" for v in latitudes),
+        "longitude": ",".join(f"{v:.5f}" for v in longitudes),
+        "hourly": "cloud_cover",
         "timezone": "UTC",
         "past_days": 1,
         "forecast_days": 1,
@@ -125,84 +175,147 @@ def _coletar_radiacao_ifs(timeout: int = 45) -> dict[str, dict[str, Any]]:
     }
     resposta = requests.get(URL_OPEN_METEO_IFS, params=params, timeout=timeout)
     resposta.raise_for_status()
-    payload = resposta.json()
-    if isinstance(payload, dict) and payload.get("error"):
-        raise RuntimeError(payload.get("reason", "Erro retornado pelo Open-Meteo IFS"))
-    locais = payload if isinstance(payload, list) else [payload]
-    if len(locais) != len(ids):
-        raise RuntimeError(
-            f"Open-Meteo retornou {len(locais)} localizações; eram esperadas {len(ids)}."
-        )
+    locais = _normalizar_respostas(resposta.json(), len(ids), "ECMWF IFS (cloud_cover)")
     return dict(zip(ids, locais))
 
 
-def _selecionar_radiacao_ifs(resposta: dict[str, Any], instante_obs: datetime) -> dict[str, Any]:
-    """Seleciona a última média horária concluída até o horário da observação.
+def _selecionar_radiacao_goes19(
+    resposta: dict[str, Any], instante_obs: datetime
+) -> dict[str, Any]:
+    """Seleciona o GOES válido mais recente até a observação da estação.
 
-    Os campos de radiação do Open-Meteo são médias da hora precedente. Se o
-    timestamp da série é 14:00 UTC, por exemplo, a média representa 13:00–14:00;
-    a geometria solar é calculada às 13:30 UTC.
+    São usados os campos instantâneos nativos de 10 minutos, em W/m². A API
+    corrige a diferença de horário entre partes do scan do satélite. Para
+    GOES-19, o atraso normal publicado é de cerca de 20 minutos; rejeitamos
+    registros com mais de 45 minutos para não alimentar a UTCI com radiação
+    demasiadamente defasada.
     """
     hourly = resposta.get("hourly") or {}
     tempos_raw = hourly.get("time") or []
     if not tempos_raw:
-        raise ValueError("Open-Meteo não retornou a série horária de radiação.")
+        raise ValueError("GOES-19 não retornou horários de radiação.")
+
     tempos = pd.DatetimeIndex([_parse_tempo_utc(t) for t in tempos_raw])
     obs = pd.Timestamp(instante_obs)
     obs = obs.tz_localize("UTC") if obs.tzinfo is None else obs.tz_convert("UTC")
     candidatos = np.flatnonzero(tempos <= obs)
     if len(candidatos) == 0:
-        raise ValueError("Não há horário de radiação IFS anterior à observação Helper.")
-    idx = int(candidatos[-1])
-    fim = tempos[idx]
-    inicio = fim - pd.Timedelta(hours=1)
-    meio = inicio + pd.Timedelta(minutes=30)
-    idade_min = (obs - fim).total_seconds() / 60.0
-    if idade_min > 150:
-        raise ValueError(f"Radiação IFS mais recente está defasada em {idade_min:.0f} minutos.")
+        raise ValueError("Não há registro GOES-19 anterior à observação Helper.")
 
-    def valor(nome: str) -> float:
-        serie = hourly.get(nome)
-        if serie is None or idx >= len(serie):
-            raise ValueError(f"Variável {nome} ausente na resposta do Open-Meteo.")
-        n = _num(serie[idx])
-        if n is None:
-            raise ValueError(f"Valor inválido de {nome} para {fim.isoformat()}.")
-        return max(0.0, n)
-
-    nuvens = _interp_nuvens(tempos, hourly.get("cloud_cover") or [], meio)
-    return {
-        "ghi_wm2": valor("shortwave_radiation"),
-        "direta_h_wm2": valor("direct_radiation"),
-        "dhi_wm2": valor("diffuse_radiation"),
-        "dni_wm2": valor("direct_normal_irradiance"),
-        "cloud_cover_pct": nuvens,
-        "valid_time": fim,
-        "period_start": inicio,
-        "period_midpoint": meio,
-        "age_minutes": round(idade_min, 1),
+    nomes = {
+        "ghi": "shortwave_radiation_instant",
+        "direta_h": "direct_radiation_instant",
+        "dhi": "diffuse_radiation_instant",
+        "dni": "direct_normal_irradiance_instant",
     }
+    series = {chave: hourly.get(nome) for chave, nome in nomes.items()}
+    for chave, serie in series.items():
+        if not isinstance(serie, list) or len(serie) != len(tempos):
+            raise ValueError(f"Variável GOES-19 ausente ou incompleta: {nomes[chave]}.")
+
+    # Se o registro mais recente estiver incompleto, tenta o anterior, mas não
+    # ultrapassa a idade máxima permitida.
+    ultimo_erro = None
+    for idx in candidatos[::-1]:
+        instante = tempos[int(idx)]
+        idade_min = (obs - instante).total_seconds() / 60.0
+        if idade_min > IDADE_MAXIMA_GOES_MIN:
+            break
+
+        valores = {chave: _num(serie[int(idx)]) for chave, serie in series.items()}
+        ghi = valores["ghi"]
+        if ghi is None:
+            ultimo_erro = f"GHI GOES-19 ausente em {instante.isoformat()}"
+            continue
+
+        # À noite, alguns produtos retornam null nas componentes particionadas.
+        # GHI <= 1 W/m² permite assumir componentes de onda curta iguais a zero.
+        if ghi <= 1.0:
+            direta_h = dhi = dni = 0.0
+        else:
+            direta_h, dhi, dni = valores["direta_h"], valores["dhi"], valores["dni"]
+            if None in (direta_h, dhi, dni):
+                ultimo_erro = f"Partição DNI/DHI incompleta em {instante.isoformat()}"
+                continue
+
+        if any(v < 0 for v in (ghi, direta_h, dhi, dni)):
+            ultimo_erro = f"Radiação GOES-19 negativa em {instante.isoformat()}"
+            continue
+        if ghi > 1600 or direta_h > 1600 or dhi > 1600 or dni > 1800:
+            ultimo_erro = f"Radiação GOES-19 fora da faixa física em {instante.isoformat()}"
+            continue
+
+        return {
+            "ghi_wm2": float(ghi),
+            "direta_h_wm2": float(direta_h),
+            "dhi_wm2": float(dhi),
+            "dni_wm2": float(dni),
+            "valid_time": instante,
+            "age_minutes": round(float(idade_min), 1),
+            "temporal_resolution_minutes": RESOLUCAO_RADIACAO_MIN,
+        }
+
+    if ultimo_erro:
+        raise ValueError(ultimo_erro)
+    idade = (obs - tempos[int(candidatos[-1])]).total_seconds() / 60.0
+    raise ValueError(
+        f"Último registro GOES-19 está defasado em {idade:.0f} min; "
+        f"limite operacional: {IDADE_MAXIMA_GOES_MIN:.0f} min."
+    )
+
+
+def _interpolar_cobertura_ifs(
+    resposta: dict[str, Any], instante: pd.Timestamp
+) -> float | None:
+    hourly = resposta.get("hourly") or {}
+    tempos_raw = hourly.get("time") or []
+    valores = hourly.get("cloud_cover") or []
+    if not tempos_raw or not valores or len(tempos_raw) != len(valores):
+        return None
+    tempos = pd.DatetimeIndex([_parse_tempo_utc(t) for t in tempos_raw])
+    nums = np.asarray([_num(v) if _num(v) is not None else np.nan for v in valores], dtype=float)
+    validos = np.isfinite(nums)
+    if not validos.any():
+        return None
+    x = tempos.asi8[validos].astype(np.float64) / 1e9
+    y = nums[validos]
+    valor = float(np.interp(instante.value / 1e9, x, y))
+    return float(np.clip(valor, 0.0, 100.0))
 
 
 def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
-    """Retorna FeatureCollection GeoJSON com Tmrt/UTCI usando radiação ECMWF IFS HRES."""
+    """Retorna estações Helper com Tmrt/UTCI usando radiação observada GOES-19."""
     agora_utc = datetime.now(timezone.utc)
     r = requests.get(URL_API_HELPER, timeout=timeout)
     r.raise_for_status()
-    body = r.json().get("body", [])
+    payload_helper = r.json()
+    body = payload_helper.get("body", []) if isinstance(payload_helper, dict) else []
+    if not isinstance(body, list):
+        raise RuntimeError("A API Helper não retornou a lista body esperada.")
 
     por_id: dict[str, dict[str, Any]] = {}
     for est in body:
+        if not isinstance(est, dict):
+            continue
         if est.get("contract_id") == CONTRACT_ID_POA and est.get("station_id") in HELPER_STATIONS:
             por_id[est["station_id"]] = est
 
-    # Uma única consulta em lote cobre as dez coordenadas.
+    # As duas fontes são consultadas uma única vez em lote para as dez estações.
     try:
-        radiacao_por_id = _coletar_radiacao_ifs(timeout=timeout)
+        radiacao_por_id = _coletar_radiacao_goes19(timeout=timeout)
         erro_radiacao = None
     except Exception as erro:
         radiacao_por_id = {}
         erro_radiacao = str(erro)
+        print(f"[GOES-19] Falha na consulta de radiação: {erro}")
+
+    try:
+        nuvens_por_id = _coletar_cobertura_nuvens_ifs(timeout=timeout)
+        erro_nuvens = None
+    except Exception as erro:
+        nuvens_por_id = {}
+        erro_nuvens = str(erro)
+        print(f"[IFS cloud_cover] Falha na consulta de nuvens: {erro}")
 
     features = []
     for sid, (nome_padrao, lat, lon) in HELPER_STATIONS.items():
@@ -218,44 +331,72 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
         vento = _num(sens.get("wind_speed"))
         chuva = _num(sens.get("accumulated_rain"))
         dir_v = _num(sens.get("wind_direction"))
-        uv = _num(sens.get("solar_radiation"))  # Mantido apenas como diagnóstico; não entra na Tmrt.
+        uv = _num(sens.get("solar_radiation"))  # Diagnóstico; não é convertido em GHI.
         dt_obs = _parse_ts(est, agora_utc)
 
         rad = None
         ghi = dni = dhi = dir_h = nuvens = zen = tmrt_val = utci_val = None
         status = "Sem leitura disponível"
         detalhe_erro = None
+        fonte_nuvens = None
 
         if est and None not in (ta, ur, vento) and dt_obs is not None:
             if not (-50.0 <= ta <= 60.0 and 0.0 <= ur <= 100.0 and 0.0 <= vento <= 75.0):
                 status = "Leitura Helper fora da faixa física"
             elif erro_radiacao:
-                status = "Radiação IFS indisponível"
+                status = "Radiação GOES-19 indisponível"
                 detalhe_erro = erro_radiacao[:240]
             else:
                 try:
-                    rad = _selecionar_radiacao_ifs(radiacao_por_id[sid], dt_obs)
+                    rad = _selecionar_radiacao_goes19(radiacao_por_id[sid], dt_obs)
                     ghi = rad["ghi_wm2"]
                     dir_h = rad["direta_h_wm2"]
                     dhi = rad["dhi_wm2"]
                     dni = rad["dni_wm2"]
-                    nuvens = rad["cloud_cover_pct"]
-                    if nuvens is None:
-                        raise ValueError("Cobertura de nuvens indisponível para a hora analisada.")
 
-                    # A radiação é média do intervalo anterior; usa-se o ponto médio.
-                    instante_solar = pd.DatetimeIndex([rad["period_midpoint"]])
-                    zen = float(np.asarray(indices.zenite_solar(instante_solar, lat, lon)).reshape(-1)[0])
+                    # A API de satélite não fornece cloud_cover. Esse campo continua
+                    # vindo do IFS, exclusivamente para a emissividade de onda longa.
+                    if erro_nuvens:
+                        raise RuntimeError(
+                            "Cobertura de nuvens IFS indisponível para a correção de onda longa: "
+                            + erro_nuvens[:180]
+                        )
+                    nuvens = _interpolar_cobertura_ifs(nuvens_por_id[sid], rad["valid_time"])
+                    if nuvens is None:
+                        raise ValueError("cloud_cover IFS ausente no horário do registro GOES-19.")
+                    fonte_nuvens = MODELO_COBERTURA_NUVENS
+
+                    # A Tmrt permanece no mesmo esquema físico usado pelo modelo.
+                    # Apenas as componentes de onda curta agora são observadas/derivadas
+                    # a partir do GOES-19 e estão alinhadas ao timestamp do satélite.
+                    instante_solar = pd.DatetimeIndex([rad["valid_time"]])
+                    zen = float(np.asarray(
+                        indices.zenite_solar(instante_solar, lat, lon)
+                    ).reshape(-1)[0])
                     tmrt_val = float(np.asarray(indices.tmrt_era5(
-                        ta, dni, dhi, dir_h, zen, ur=ur, cobertura_nuvens=nuvens
+                        ta,
+                        dni,
+                        dhi,
+                        dir_h,
+                        zen,
+                        ur=ur,
+                        cobertura_nuvens=nuvens,
                     )).reshape(-1)[0])
+
+                    # A velocidade do vento permanece exatamente como no código
+                    # anterior; não alteramos a hipótese de altura do anemômetro.
                     v_10 = vento
                     if ALTURA_ANEMOMETRO_M != 10.0 and ALTURA_ANEMOMETRO_M > RUGOSIDADE_Z0_M:
-                        v_10 *= math.log(10.0 / RUGOSIDADE_Z0_M) / math.log(ALTURA_ANEMOMETRO_M / RUGOSIDADE_Z0_M)
-                    utci_val = float(np.asarray(indices.utci(ta, tmrt_val, v_10, ur)).reshape(-1)[0])
-                    status = "Calculado (Helper + IFS HRES + Tmrt ERA5-HEAT + UTCI)"
+                        v_10 *= (
+                            math.log(10.0 / RUGOSIDADE_Z0_M)
+                            / math.log(ALTURA_ANEMOMETRO_M / RUGOSIDADE_Z0_M)
+                        )
+                    utci_val = float(np.asarray(
+                        indices.utci(ta, tmrt_val, v_10, ur)
+                    ).reshape(-1)[0])
+                    status = "Calculado (Helper + GOES-19 + Tmrt ERA5-HEAT + UTCI)"
                 except Exception as erro:
-                    status = "Falha no cálculo com radiação IFS"
+                    status = "Falha no cálculo com radiação GOES-19"
                     detalhe_erro = str(erro)[:240]
         elif est:
             status = "Leitura incompleta de sensores Helper"
@@ -274,12 +415,13 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
             "dhi_wm2": round(dhi, 1) if dhi is not None else None,
             "dni_wm2": round(dni, 1) if dni is not None else None,
             "cloud_cover_pct": round(nuvens, 1) if nuvens is not None else None,
+            "fonte_cobertura_nuvens": fonte_nuvens,
             "zenite_graus": round(zen, 2) if zen is not None else None,
             "modelo_radiacao": MODELO_RADIACAO,
-            "rad_period_start_utc": rad["period_start"].isoformat() if rad else None,
-            "rad_period_end_utc": rad["valid_time"].isoformat() if rad else None,
-            "rad_period_midpoint_utc": rad["period_midpoint"].isoformat() if rad else None,
+            "modelo_cobertura_nuvens": MODELO_COBERTURA_NUVENS,
+            "rad_timestamp_utc": rad["valid_time"].isoformat() if rad else None,
             "rad_age_minutes": rad["age_minutes"] if rad else None,
+            "rad_temporal_resolution_minutes": RESOLUCAO_RADIACAO_MIN,
             "chuva_mm": chuva,
             "tmrt_c": round(tmrt_val, 1) if tmrt_val is not None else None,
             "utci_c": round(utci_val, 1) if utci_val is not None else None,
