@@ -846,73 +846,271 @@
     larguraAnterior = w; clearTimeout(espera); espera = setTimeout(desenharGraficos, 150);
   }).observe(document.querySelector("main"));
   function iniciarMapa() {
-  if (typeof maplibregl === "undefined" || !$("mapa-utci")) return;
-  const estacoesFC = P.estacoes || { type: "FeatureCollection", features: [] };
-  const territoriosFC = P.territorios || null;
-  const RMPA = [[-52.22, -30.69], [-50.31, -29.42]];
-  const SAT = {
-    version: 8,
-    sources: { esri: { type: "raster", tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], tileSize: 256 } },
-    layers: [{ id: "esri-layer", type: "raster", source: "esri" }],
-  };
-  const map = new maplibregl.Map({
-    container: "mapa-utci",
-    style: "https://tiles.openfreemap.org/styles/liberty",
-    center: [-51.18, -30.05], zoom: 10.5, maxBounds: RMPA, maxPitch: 0,
-  });
-  map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
+    if (typeof maplibregl === "undefined" || !$("mapa-utci")) return;
 
-  function instalarCamadas() {
-    if (territoriosFC && territoriosFC.features?.length && !map.getSource("territories")) {
-      map.addSource("territories", { type: "geojson", data: territoriosFC });
-      const firstSym = (map.getStyle().layers || []).find((l) => l.type === "symbol");
-      const before = firstSym ? firstSym.id : undefined;
-      map.addLayer({ id: "territories-fill", type: "fill", source: "territories",
-        paint: { "fill-color": ["coalesce", ["get", "utci_cor"], "#94a3b8"], "fill-opacity": 0.34 } }, before);
-      map.addLayer({ id: "territories-line", type: "line", source: "territories",
-        paint: { "line-color": "#00d9ff", "line-width": 1.6 } }, before);
+    // GeoJSON vazio usado até a primeira leitura de dados/dados/estacoes.json.
+    const geojsonVazio = { type: "FeatureCollection", features: [] };
+    let estacoesFC = geojsonVazio;
+    let territoriosFC = geojsonVazio;
+    let mapaEnquadrado = false;
+    let atualizacaoEmAndamento = false;
+
+    const RMPA = [[-52.22, -30.69], [-50.31, -29.42]];
+    const SAT = {
+      version: 8,
+      sources: {
+        esri: {
+          type: "raster",
+          tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+          tileSize: 256,
+        },
+      },
+      layers: [{ id: "esri-layer", type: "raster", source: "esri" }],
+    };
+
+    const map = new maplibregl.Map({
+      container: "mapa-utci",
+      style: "https://tiles.openfreemap.org/styles/liberty",
+      center: [-51.18, -30.05],
+      zoom: 10.5,
+      maxBounds: RMPA,
+      maxPitch: 0,
+    });
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
+
+    function atualizarIndicador(texto, erro = false) {
+      const indicador = $("mapa-atualizado");
+      if (!indicador) return;
+      indicador.textContent = texto;
+      indicador.dataset.estado = erro ? "erro" : "normal";
     }
-    if (!map.getSource("stations")) map.addSource("stations", { type: "geojson", data: estacoesFC });
-    if (!map.getLayer("stations-circles")) {
-      map.addLayer({
-        id: "stations-circles", type: "circle", source: "stations",
-        paint: { "circle-radius": 15, "circle-color": ["coalesce", ["get", "cor"], "#94a3b8"],
-          "circle-stroke-color": "#172033", "circle-stroke-width": 2, "circle-opacity": 0.96 },
+
+    function ehFeatureCollection(obj) {
+      return obj && obj.type === "FeatureCollection" && Array.isArray(obj.features);
+    }
+
+    function extrairColecoes(payload) {
+      // Aceita as chaves geradas pelo atualizador e também nomes equivalentes.
+      const estacoes = payload?.estacoes || payload?.stations || payload?.pontos_estacoes;
+      const territorios = payload?.territorios || payload?.subprefeituras || payload?.territories;
+      return {
+        estacoes: ehFeatureCollection(estacoes) ? estacoes : null,
+        territorios: ehFeatureCollection(territorios) ? territorios : null,
+      };
+    }
+
+    function horarioLocal(valor) {
+      if (!valor) return null;
+      const data = new Date(valor);
+      if (Number.isNaN(data.getTime())) return null;
+      return new Intl.DateTimeFormat("pt-BR", {
+        timeZone: "America/Sao_Paulo",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).format(data);
+    }
+
+    function aplicarDadosNasCamadas() {
+      if (!map.isStyleLoaded()) return;
+
+      const fonteEstacoes = map.getSource("stations");
+      if (fonteEstacoes) fonteEstacoes.setData(estacoesFC);
+
+      const fonteTerritorios = map.getSource("territories");
+      if (fonteTerritorios) fonteTerritorios.setData(territoriosFC);
+    }
+
+    function atualizarSelecao() {
+      if (!estacaoSelecionada) return;
+      const nome = estacaoSelecionada.estacao;
+      const atual = estacoesFC.features.find((f) => f.properties?.estacao === nome);
+      estacaoSelecionada = atual ? atual.properties : null;
+      renderSensacao();
+    }
+
+    function atualizarVisibilidadeTerritorios() {
+      const vis = $("toggle-territories")?.checked ? "visible" : "none";
+      ["territories-fill", "territories-line"].forEach((id) => {
+        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
       });
     }
-    if (!map.getLayer("stations-labels")) {
-      map.addLayer({
-        id: "stations-labels", type: "symbol", source: "stations",
-        layout: { "text-field": ["case", ["==", ["get", "utci_c"], null], "—", ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°"]],
-          "text-size": 11.5, "text-allow-overlap": true },
-        paint: { "text-color": ["coalesce", ["get", "fg"], "#111"], "text-halo-color": "rgba(255,255,255,0.7)", "text-halo-width": 0.8 },
-      });
+
+    function ajustarEnquadramentoInicial() {
+      if (mapaEnquadrado || !map.loaded() || territoriosFC?.bbox?.length !== 4) return;
+      map.fitBounds(
+        [[territoriosFC.bbox[0], territoriosFC.bbox[1]], [territoriosFC.bbox[2], territoriosFC.bbox[3]]],
+        { padding: 20, duration: 0 }
+      );
+      mapaEnquadrado = true;
     }
-    const vis = $("toggle-territories")?.checked ? "visible" : "none";
-    ["territories-fill", "territories-line"].forEach((id) => { if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis); });
+
+    function instalarCamadas() {
+      if (!map.isStyleLoaded()) return;
+
+      if (!map.getSource("territories")) {
+        map.addSource("territories", { type: "geojson", data: territoriosFC });
+      }
+      if (!map.getSource("stations")) {
+        map.addSource("stations", { type: "geojson", data: estacoesFC });
+      }
+
+      if (!map.getLayer("territories-fill")) {
+        const firstSym = (map.getStyle().layers || []).find((l) => l.type === "symbol");
+        const before = firstSym ? firstSym.id : undefined;
+        map.addLayer({
+          id: "territories-fill",
+          type: "fill",
+          source: "territories",
+          paint: {
+            "fill-color": ["coalesce", ["get", "utci_cor"], "#94a3b8"],
+            "fill-opacity": 0.34,
+          },
+        }, before);
+      }
+
+      if (!map.getLayer("territories-line")) {
+        const firstSym = (map.getStyle().layers || []).find((l) => l.type === "symbol");
+        const before = firstSym ? firstSym.id : undefined;
+        map.addLayer({
+          id: "territories-line",
+          type: "line",
+          source: "territories",
+          paint: { "line-color": "#00d9ff", "line-width": 1.6 },
+        }, before);
+      }
+
+      if (!map.getLayer("stations-circles")) {
+        map.addLayer({
+          id: "stations-circles",
+          type: "circle",
+          source: "stations",
+          paint: {
+            "circle-radius": 15,
+            "circle-color": ["coalesce", ["get", "cor"], "#94a3b8"],
+            "circle-stroke-color": "#172033",
+            "circle-stroke-width": 2,
+            "circle-opacity": 0.96,
+          },
+        });
+      }
+
+      if (!map.getLayer("stations-labels")) {
+        map.addLayer({
+          id: "stations-labels",
+          type: "symbol",
+          source: "stations",
+          layout: {
+            "text-field": [
+              "case",
+              ["==", ["get", "utci_c"], null],
+              "—",
+              ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°"],
+            ],
+            "text-size": 11.5,
+            "text-allow-overlap": true,
+          },
+          paint: {
+            "text-color": ["coalesce", ["get", "fg"], "#111"],
+            "text-halo-color": "rgba(255,255,255,0.7)",
+            "text-halo-width": 0.8,
+          },
+        });
+      }
+
+      atualizarVisibilidadeTerritorios();
+      aplicarDadosNasCamadas();
+    }
+
+    async function atualizarDadosEstacoes() {
+      if (atualizacaoEmAndamento) return;
+      atualizacaoEmAndamento = true;
+      atualizarIndicador("Atualizando estações e subprefeituras…");
+
+      try {
+        const resposta = await fetch(`dados/estacoes.json?t=${Date.now()}`, {
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        });
+        if (!resposta.ok) {
+          throw new Error(`Servidor respondeu HTTP ${resposta.status}`);
+        }
+
+        const payload = await resposta.json();
+        const colecoes = extrairColecoes(payload);
+
+        if (!colecoes.estacoes || !colecoes.territorios) {
+          throw new Error("O arquivo não contém os GeoJSON de estações e subprefeituras esperados.");
+        }
+
+        // Só substitui a versão anterior depois de validar as duas coleções.
+        estacoesFC = colecoes.estacoes;
+        territoriosFC = colecoes.territorios;
+
+        instalarCamadas();
+        aplicarDadosNasCamadas();
+        ajustarEnquadramentoInicial();
+        atualizarSelecao();
+
+        const horario = horarioLocal(
+          payload.atualizado_em || payload.gerado_em || payload.timestamp || payload.created_at
+        );
+        atualizarIndicador(
+          horario
+            ? `Estações atualizadas em ${horario} (horário de Porto Alegre).`
+            : `Estações atualizadas: ${estacoesFC.features.length} pontos e ${territoriosFC.features.length} subprefeituras.`
+        );
+      } catch (erro) {
+        console.error("Falha ao atualizar dados das estações:", erro);
+        const jaTemDados = estacoesFC.features.length > 0;
+        atualizarIndicador(
+          jaTemDados
+            ? "Não foi possível atualizar agora. Exibindo a última leitura disponível."
+            : "Não foi possível carregar as estações. Nova tentativa em 15 minutos.",
+          true
+        );
+      } finally {
+        atualizacaoEmAndamento = false;
+      }
+    }
+
+    map.on("style.load", instalarCamadas);
+    map.on("load", () => {
+      instalarCamadas();
+      ajustarEnquadramentoInicial();
+    });
+
+    map.on("click", "stations-circles", (ev) => {
+      const p = ev.features?.[0]?.properties;
+      if (!p) return;
+      estacaoSelecionada = p;
+      renderSensacao();
+      new maplibregl.Popup({ maxWidth: "260px" })
+        .setLngLat(ev.features[0].geometry.coordinates)
+        .setHTML(
+          `<b>${p.estacao}</b><br>UTCI: <b>${p.utci_c ?? "—"} °C</b> (${p.faixa ?? "faixa não informada"})<br>Ta: ${p.ta_c ?? "—"} °C · UR: ${p.ur_pct ?? "—"}%`
+        )
+        .addTo(map);
+    });
+
+    map.on("mouseenter", "stations-circles", () => {
+      map.getCanvas().style.cursor = "pointer";
+    });
+    map.on("mouseleave", "stations-circles", () => {
+      map.getCanvas().style.cursor = "";
+    });
+
+    $("mapa-basemap")?.addEventListener("change", (e) => {
+      map.setStyle(e.target.value === "satellite" ? SAT : "https://tiles.openfreemap.org/styles/liberty");
+    });
+    $("toggle-territories")?.addEventListener("change", atualizarVisibilidadeTerritorios);
+
+    // Primeira leitura ao abrir a página e novas leituras a cada 15 minutos.
+    atualizarDadosEstacoes();
+    window.setInterval(atualizarDadosEstacoes, 15 * 60 * 1000);
   }
-
-  map.on("style.load", instalarCamadas);
-  map.on("load", () => {
-    instalarCamadas();
-    if (territoriosFC?.bbox) map.fitBounds([[territoriosFC.bbox[0], territoriosFC.bbox[1]], [territoriosFC.bbox[2], territoriosFC.bbox[3]]], { padding: 20, duration: 0 });
-  });
-  map.on("click", "stations-circles", (ev) => {
-    const p = ev.features?.[0]?.properties;
-    if (!p) return;
-    estacaoSelecionada = p;
-    renderSensacao();
-    new maplibregl.Popup({ maxWidth: "260px" })
-      .setLngLat(ev.features[0].geometry.coordinates)
-      .setHTML(`<b>${p.estacao}</b><br>UTCI: <b>${p.utci_c ?? "—"} °C</b> (${p.faixa})<br>Ta: ${p.ta_c ?? "—"} °C · UR: ${p.ur_pct ?? "—"}%`)
-      .addTo(map);
-  });
-  map.on("mouseenter", "stations-circles", () => { map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", "stations-circles", () => { map.getCanvas().style.cursor = ""; });
-  $("mapa-basemap")?.addEventListener("change", (e) => {
-    map.setStyle(e.target.value === "satellite" ? SAT : "https://tiles.openfreemap.org/styles/liberty");
-  });
-  $("toggle-territories")?.addEventListener("change", instalarCamadas);
-}
   renderNiveis(); renderTecnico(); renderTudo(); iniciarMapa();
 })();
