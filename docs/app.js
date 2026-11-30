@@ -950,6 +950,115 @@
     extreme_risk: "roxo",
   };
 
+  // A posição dos marcadores da Defesa Civil é calculada no navegador a partir
+  // da geometria real de cada subprefeitura. O ponto escolhido permanece dentro
+  // do polígono e maximiza a distância às estações Helper e aos alertas vizinhos.
+  function pontoDentroAnel(ponto, anel) {
+    const x = ponto[0], y = ponto[1];
+    let dentro = false;
+    for (let i = 0, j = anel.length - 1; i < anel.length; j = i++) {
+      const xi = anel[i][0], yi = anel[i][1];
+      const xj = anel[j][0], yj = anel[j][1];
+      const cruza = ((yi > y) !== (yj > y)) &&
+        (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-15) + xi);
+      if (cruza) dentro = !dentro;
+    }
+    return dentro;
+  }
+
+  function pontoDentroGeometria(ponto, geometria) {
+    if (!geometria) return false;
+    let polygons = [];
+    if (geometria.type === "Polygon") polygons = [geometria.coordinates];
+    else if (geometria.type === "MultiPolygon") polygons = geometria.coordinates;
+    else return false;
+
+    return polygons.some((poligono) => {
+      if (!poligono?.length || !pontoDentroAnel(ponto, poligono[0])) return false;
+      // Os anéis internos representam vazios (lagos/ilhas) e não podem receber marcador.
+      return !poligono.slice(1).some((buraco) => pontoDentroAnel(ponto, buraco));
+    });
+  }
+
+  function boundsGeometria(geometria) {
+    let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
+    function visitar(valor) {
+      if (!Array.isArray(valor)) return;
+      if (valor.length >= 2 && typeof valor[0] === "number" && typeof valor[1] === "number") {
+        minLon = Math.min(minLon, valor[0]);
+        minLat = Math.min(minLat, valor[1]);
+        maxLon = Math.max(maxLon, valor[0]);
+        maxLat = Math.max(maxLat, valor[1]);
+        return;
+      }
+      valor.forEach(visitar);
+    }
+    visitar(geometria?.coordinates);
+    if (![minLon, minLat, maxLon, maxLat].every(Number.isFinite)) return null;
+    return { minLon, minLat, maxLon, maxLat };
+  }
+
+  function distanciaMetros(a, b) {
+    const latMedia = ((a[1] + b[1]) / 2) * Math.PI / 180;
+    const dx = (a[0] - b[0]) * 111320 * Math.cos(latMedia);
+    const dy = (a[1] - b[1]) * 110574;
+    return Math.hypot(dx, dy);
+  }
+
+  function distanciaMinima(ponto, lista) {
+    if (!lista.length) return Infinity;
+    let minima = Infinity;
+    for (const outro of lista) minima = Math.min(minima, distanciaMetros(ponto, outro));
+    return minima;
+  }
+
+  function escolherPontoAlerta(territorio, pontosEstacoes, pontosAlertasAlocados) {
+    const props = territorio.properties || {};
+    const geometria = territorio.geometry;
+    const referencia = Array.isArray(props.ponto_mapa) ? props.ponto_mapa.map(Number) : null;
+    const bounds = boundsGeometria(geometria);
+    if (!bounds || !pontoDentroGeometria(referencia || [], geometria)) return referencia;
+
+    const candidatos = [referencia];
+    const largura = bounds.maxLon - bounds.minLon;
+    const altura = bounds.maxLat - bounds.minLat;
+    // Grade de pontos internos: 21 x 21 por subprefeitura. A busca inclui
+    // diferentes partes de polígonos irregulares e evita depender de centroides.
+    const n = 21;
+    for (let ix = 0; ix < n; ix++) {
+      const lon = bounds.minLon + ((ix + 0.5) / n) * largura;
+      for (let iy = 0; iy < n; iy++) {
+        const lat = bounds.minLat + ((iy + 0.5) / n) * altura;
+        const candidato = [lon, lat];
+        if (pontoDentroGeometria(candidato, geometria)) candidatos.push(candidato);
+      }
+    }
+
+    let melhor = referencia;
+    let melhorScore = null;
+    for (const candidato of candidatos) {
+      const distanciaEstacao = distanciaMinima(candidato, pontosEstacoes);
+      const distanciaAlerta = distanciaMinima(candidato, pontosAlertasAlocados);
+      // Maximiza a distância ao obstáculo mais próximo (estação ou alerta já
+      // colocado), evitando que os dois tipos de marcador se sobreponham entre si.
+      const score = [
+        Math.min(distanciaEstacao, distanciaAlerta),
+        distanciaEstacao + distanciaAlerta * 0.1,
+        -distanciaMetros(candidato, referencia),
+      ];
+      if (!melhorScore || score.some((valor, i) => {
+        for (let k = 0; k < i; k++) {
+          if (Math.abs(score[k] - melhorScore[k]) > 0.01) return false;
+        }
+        return valor > melhorScore[i] + 0.01;
+      })) {
+        melhor = candidato;
+        melhorScore = score;
+      }
+    }
+    return melhor;
+  }
+
   function construirAlertasSubprefeituras(fcTerritorios, dadosDC) {
     if (!ehFeatureCollection(fcTerritorios)) return geojsonVazio;
 
@@ -961,11 +1070,22 @@
       dadosDC?.consultado && dadosDC?.estrutura_ok && regioes.length === 17 && porNumero.size === 17
     );
 
-    const features = fcTerritorios.features.map((territorio) => {
+    const pontosEstacoes = (estacoesFC?.features || [])
+      .map((feature) => feature.geometry?.coordinates)
+      .filter((coordenada) => Array.isArray(coordenada) &&
+        Number.isFinite(Number(coordenada[0])) && Number.isFinite(Number(coordenada[1])))
+      .map((coordenada) => [Number(coordenada[0]), Number(coordenada[1])]);
+    const pontosAlertasAlocados = [];
+    const territoriosOrdenados = [...fcTerritorios.features].sort((a, b) =>
+      Number(a.properties?.NUM ?? 0) - Number(b.properties?.NUM ?? 0)
+    );
+
+    const features = territoriosOrdenados.map((territorio) => {
       const props = territorio.properties || {};
-      const coordenada = props.ponto_mapa;
+      const coordenada = escolherPontoAlerta(territorio, pontosEstacoes, pontosAlertasAlocados);
       if (!Array.isArray(coordenada) || coordenada.length < 2 ||
           !Number.isFinite(Number(coordenada[0])) || !Number.isFinite(Number(coordenada[1]))) return null;
+      pontosAlertasAlocados.push([Number(coordenada[0]), Number(coordenada[1])]);
 
       const numero = Number(props.NUM);
       const id = Number.isFinite(numero) ? numero : 0;
@@ -1363,7 +1483,7 @@
         type: "circle",
         source: "stations",
         paint: {
-          "circle-radius": 15,
+          "circle-radius": 18,
           "circle-color": ["coalesce", ["get", "cor"], "#94a3b8"],
           "circle-stroke-color": "#172033",
           "circle-stroke-width": 2,
@@ -1381,9 +1501,9 @@
             "case",
             ["==", ["get", "utci_c"], null],
             "—",
-            ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°"],
+            ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°C"],
           ],
-          "text-size": 11.5,
+          "text-size": 10.5,
           "text-allow-overlap": true,
         },
         paint: {
