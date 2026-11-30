@@ -459,7 +459,6 @@
             el("strong", {}, a.tipo || a.descricao || "Aviso meteorológico"),
             el("span", { class: "inmet-sev", style: `background:${cor.fg};color:${cor.bg}` }, `${a.severidade} · ${cor.rotulo}`)),
           el("div", { class: "inmet-vigencia" }, `Vigência: ${formatarJanelaInmet(a.inicio, a.fim)}`),
-          a.detalhe ? el("p", { class: "inmet-detalhe" }, a.detalhe) : null,
         );
       }));
     }
