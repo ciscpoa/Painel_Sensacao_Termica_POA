@@ -30,10 +30,13 @@ import requests
 from . import indices
 
 FUSO_POA = ZoneInfo("America/Sao_Paulo")
-URL_API_HELPER = "https://api.helpertecnologia.com.br/dashboard/weather-monitor/public/sensors"
+CONTRACT_ID_POA = "61898029-2a65-4789-93b3-d58be1898d93"
+URL_API_HELPER = (
+    "https://api.helpertecnologia.com.br/dashboard/weathermonitor/public/sensors/"
+    f"{CONTRACT_ID_POA}"
+)
 URL_OPEN_METEO_SATELLITE = "https://satellite-api.open-meteo.com/v1/archive"
 URL_OPEN_METEO_IFS = "https://api.open-meteo.com/v1/ecmwf"
-CONTRACT_ID_POA = "61898029-2a65-4789-93b3-d58be1898d93"
 ALTURA_ANEMOMETRO_M = 10.0
 RUGOSIDADE_Z0_M = 0.01
 
@@ -102,6 +105,43 @@ def _parse_ts(est: dict[str, Any], agora_utc: datetime) -> datetime | None:
     # Não inventa horário quando o registro existe sem timestamp: usa o horário
     # da coleta apenas como aproximação operacional e isso continua rastreável.
     return agora_utc if est else None
+
+
+def _extrair_sensores(est: dict[str, Any]) -> dict[str, Any]:
+    """Normaliza os sensores retornados pela API Helper.
+
+    A rota vinculada ao hash do contrato pode apresentar os registros em
+    readings ou sensors. Em ambos os casos, o resultado é um mapa
+    sensor_type -> value, por exemplo wind_burst -> 5.4 (m/s).
+    """
+    leituras = est.get("readings")
+    if leituras is None:
+        leituras = est.get("sensors")
+
+    sensores: dict[str, Any] = {}
+
+    if isinstance(leituras, list):
+        for leitura in leituras:
+            if not isinstance(leitura, dict):
+                continue
+            tipo = (
+                leitura.get("sensor_type")
+                or leitura.get("type")
+                or leitura.get("name")
+            )
+            valor = leitura.get("value", leitura.get("valor"))
+            if tipo:
+                sensores[str(tipo)] = valor
+
+    elif isinstance(leituras, dict):
+        for tipo, leitura in leituras.items():
+            if isinstance(leitura, dict):
+                valor = leitura.get("value", leitura.get("valor"))
+            else:
+                valor = leitura
+            sensores[str(tipo)] = valor
+
+    return sensores
 
 
 def _parse_tempo_utc(valor: Any) -> pd.Timestamp:
@@ -289,15 +329,28 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
     r = requests.get(URL_API_HELPER, timeout=timeout)
     r.raise_for_status()
     payload_helper = r.json()
-    body = payload_helper.get("body", []) if isinstance(payload_helper, dict) else []
+    if isinstance(payload_helper, list):
+        body = payload_helper
+    elif isinstance(payload_helper, dict):
+        body = payload_helper.get("body")
+        if body is None:
+            body = payload_helper.get("data")
+    else:
+        body = None
+
     if not isinstance(body, list):
-        raise RuntimeError("A API Helper não retornou a lista body esperada.")
+        raise RuntimeError(
+            "A nova rota da API Helper não retornou uma lista de estações "
+            "em 'body', 'data' ou diretamente na resposta."
+        )
 
     por_id: dict[str, dict[str, Any]] = {}
     for est in body:
         if not isinstance(est, dict):
             continue
-        if est.get("contract_id") == CONTRACT_ID_POA and est.get("station_id") in HELPER_STATIONS:
+        # A nova rota já seleciona as estações pelo hash do contrato.
+        # Assim, não dependemos mais do campo contract_id no corpo da resposta.
+        if est.get("station_id") in HELPER_STATIONS:
             por_id[est["station_id"]] = est
 
     # As duas fontes são consultadas uma única vez em lote para as dez estações.
@@ -321,14 +374,15 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
     for sid, (nome_padrao, lat, lon) in HELPER_STATIONS.items():
         est = por_id.get(sid) or {}
         nome = str(est.get("name") or nome_padrao)
-        sens = {
-            s.get("sensor_type"): s.get("value")
-            for s in (est.get("readings") or [])
-            if isinstance(s, dict) and s.get("sensor_type")
-        }
+        sens = _extrair_sensores(est)
         ta = _num(sens.get("temperature"))
         ur = _num(sens.get("humidity"))
         vento = _num(sens.get("wind_speed"))
+        rajada = _num(sens.get("wind_burst"))
+        # wind_burst é fornecido em m/s. A rajada é opcional para a UTCI:
+        # se o sensor não retornar valor, as demais variáveis seguem normalmente.
+        if rajada is not None and not (0.0 <= rajada <= 100.0):
+            rajada = None
         chuva = _num(sens.get("accumulated_rain"))
         dir_v = _num(sens.get("wind_direction"))
         uv = _num(sens.get("solar_radiation"))  # Diagnóstico; não é convertido em GHI.
@@ -408,6 +462,7 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
             "ta_c": ta,
             "ur_pct": ur,
             "vento_ms": vento,
+            "vento_rajada_ms": rajada,
             "dir_vento": dir_v,
             "uv_helper_diagnostico": uv,
             "ghi_wm2": round(ghi, 1) if ghi is not None else None,
