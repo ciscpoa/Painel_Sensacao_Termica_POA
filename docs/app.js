@@ -376,6 +376,7 @@
 
   const ventoKmh = est?.vento_ms == null ? null : Number(est.vento_ms) * 3.6;
   const rajadaKmh = est?.vento_rajada_ms == null ? null : Number(est.vento_rajada_ms) * 3.6;
+  const uvHelper = est?.uv_helper_diagnostico ?? est?.uv ?? null;
 
   trocar($("sensacao"),
     el("h2", { class: "rotulo" },
@@ -383,19 +384,45 @@
       el("small", {}, modoEst ? "leitura da estação selecionada no mapa" : (ehAtual ? "" : "pico previsto para o dia selecionado"))),
     modoEst ? el("div", { class: "banner-estacao" },
       el("span", {}, "Estação: ", el("strong", {}, est.estacao), ` (${est.faixa || "—"})`),
-      el("button", { class: "btn-voltar", type: "button", onclick: () => { estacaoSelecionada = null; renderSensacao(); } }, "Voltar para média da cidade")) : null,
+      el("button", { class: "btn-voltar", type: "button", onclick: () => { estacaoSelecionada = null; renderSensacao(); } }, "Voltar")) : null,
     el("div", { class: "valor" },
       el("strong", {}, grau(valor)),
       el("span", { class: "hora" }, hora)),
-    modoEst ? el("div", { class: "grade-estacao" },
-      el("div", {}, el("span", {}, "Temperatura do ar"), el("strong", {}, est.ta_c == null ? "—" : `${f1(est.ta_c)} °C`)),
-      el("div", {}, el("span", {}, "Umidade"), el("strong", {}, est.ur_pct == null ? "—" : `${f0(est.ur_pct)}%`)),
-      el("div", {}, el("span", {}, "Vento"), el("strong", {}, ventoKmh == null ? "—" : `${f1(ventoKmh)} km/h`)),
-      rajadaKmh != null && Number.isFinite(rajadaKmh)
-        ? el("div", {}, el("span", {}, "Rajada de vento"), el("strong", {}, `${f1(rajadaKmh)} km/h`))
-        : null,
-      el("div", {}, el("span", {}, "UV / GHI est."), el("strong", {}, est.uv == null ? "—" : `${f1(est.uv)} / ${est.ghi_wm2 ?? "—"} W/m²`)),
-      el("div", {}, el("span", {}, "Chuva acum."), el("strong", {}, est.chuva_mm == null ? "—" : `${f1(est.chuva_mm)} mm`)),
+        modoEst ? el("div", { class: "grade-estacao" },
+
+      // Primeira linha
+      el("div", {},
+        el("span", {}, "Temperatura do ar"),
+        el("strong", {}, est.ta_c == null ? "—" : `${f1(est.ta_c)} °C`)
+      ),
+
+      el("div", {},
+        el("span", {}, "Chuva"),
+        el("strong", {}, est.chuva_mm == null ? "—" : `${f1(est.chuva_mm)} mm`)
+      ),
+
+      el("div", {},
+        el("span", {}, "Umidade"),
+        el("strong", {}, est.ur_pct == null ? "—" : `${f0(est.ur_pct)}%`)
+      ),
+
+      // Segunda linha
+      el("div", {},
+        el("span", {}, "Índice UV"),
+        el("strong", {}, uvHelper == null ? "—" : f1(uvHelper))
+      ),
+
+      el("div", {},
+        el("span", {}, "Vento"),
+        el("strong", {}, ventoKmh == null ? "—" : `${f1(ventoKmh)} km/h`)
+      ),
+
+      el("div", {},
+        el("span", {}, "Rajada de vento"),
+        el("strong", {}, rajadaKmh == null || !Number.isFinite(rajadaKmh)
+          ? "—"
+          : `${f1(rajadaKmh)} km/h`)
+      ),
     ) : (ehAtual ? el("p", { class: "maximo" }, `Máxima prevista hoje: ${grau(d.sensacao.max)} às ${d.sensacao.h_max}`) : null),
     valor != null ? regua(valor, modoEst || ehAtual) : null,
     el("div", { class: "rotulo-grupo" }, "Horas e períodos por faixa de estresse térmico"),
