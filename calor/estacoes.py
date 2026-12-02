@@ -1040,7 +1040,7 @@ def coletar_estacoes_helper(
             agora_utc
         )
 
-        rad = None
+        v_10 = None
 
         ghi = None
         dni = None
@@ -1251,6 +1251,13 @@ def coletar_estacoes_helper(
 
             # Vento médio em m/s.
             "vento_ms": vento,
+            "vento_10m_ms": (
+            round(v_10, 3) if v_10 is not None else None
+            ),
+
+            "altura_anemometro_m": ALTURA_ANEMOMETRO_M,
+            "altura_referencia_utci_m": ALTURA_REFERENCIA_UTCI_M,
+            "rugosidade_z0_m": RUGOSIDADE_Z0_M,
 
             # Rajada em m/s.
             # O frontend converte para km/h.
