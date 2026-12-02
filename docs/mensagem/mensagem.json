@@ -1,0 +1,210 @@
+{
+ "titulo": "Calor e trabalho na rua",
+ "local": "Porto Alegre (RS)",
+ "gerado_em": "2026-12-02T17:01-03:00",
+ "hoje": "2026-12-02",
+ "fonte_previsao": "ECMWF/IFS e NOAA/GFS, via Open-Meteo",
+ "fonte_orientacoes": "Protocolo de Calor de Porto Alegre (Temporada 2026/2027)",
+ "url_painel": "https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/",
+ "url_mensagem": "https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/mensagem/",
+ "dias": [
+  {
+   "data": "2026-12-02",
+   "data_br": "02/12/2026",
+   "ddmm": "02/12",
+   "dia_curto": "Qua",
+   "rotulo": "Hoje",
+   "nivel": 2,
+   "nivel_nome": "Atenção",
+   "nivel_curto": "Atenção",
+   "nivel_cor_bg": "#fef9c3",
+   "nivel_cor_fg": "#854d0e",
+   "nivel_emoji": "🟡",
+   "motivo": "Recuperação: o dia anterior teve calor forte, e o corpo ainda precisa de cuidado.",
+   "janela_critica": "10h às 15h",
+   "sensacao_min": 12,
+   "h_min": "23:00",
+   "sensacao_max": 31,
+   "h_max": "11:00",
+   "horas_previstas": 24,
+   "horas_calor": 5,
+   "periodos_calor": [
+    [
+     10,
+     14
+    ]
+   ],
+   "texto_calor": "10h às 14h",
+   "faixas": [
+    {
+     "chave": "moderado",
+     "nome": "Estresse moderado",
+     "de": 28.0,
+     "ate": 34.0,
+     "cor": "#facc15",
+     "fg": "#111111",
+     "emoji": "🟡",
+     "horas": 5,
+     "periodos": [
+      [
+       10,
+       14
+      ]
+     ],
+     "texto": "10h às 14h"
+    }
+   ],
+   "faixa_max": {
+    "chave": "moderado",
+    "nome": "Estresse moderado",
+    "cor": "#facc15",
+    "fg": "#111111",
+    "emoji": "🟡"
+   },
+   "uv_max": 8,
+   "uv_nome": "muito alto",
+   "h_uv_max": "11:00"
+  },
+  {
+   "data": "2026-12-03",
+   "data_br": "03/12/2026",
+   "ddmm": "03/12",
+   "dia_curto": "Qui",
+   "rotulo": "Amanhã",
+   "nivel": 1,
+   "nivel_nome": "Normalidade",
+   "nivel_curto": "Normal",
+   "nivel_cor_bg": "#dcfce7",
+   "nivel_cor_fg": "#15803d",
+   "nivel_emoji": "🟢",
+   "motivo": "Sem calor intenso previsto.",
+   "janela_critica": null,
+   "sensacao_min": 11,
+   "h_min": "03:00",
+   "sensacao_max": 27,
+   "h_max": "14:00",
+   "horas_previstas": 24,
+   "horas_calor": 0,
+   "periodos_calor": [],
+   "texto_calor": "",
+   "faixas": [],
+   "faixa_max": {
+    "chave": "sem",
+    "nome": "Sem estresse por calor",
+    "cor": "#74c476",
+    "fg": "#111111",
+    "emoji": "🟢"
+   },
+   "uv_max": 9,
+   "uv_nome": "muito alto",
+   "h_uv_max": "13:00"
+  },
+  {
+   "data": "2026-12-04",
+   "data_br": "04/12/2026",
+   "ddmm": "04/12",
+   "dia_curto": "Sex",
+   "rotulo": "Sexta",
+   "nivel": 1,
+   "nivel_nome": "Normalidade",
+   "nivel_curto": "Normal",
+   "nivel_cor_bg": "#dcfce7",
+   "nivel_cor_fg": "#15803d",
+   "nivel_emoji": "🟢",
+   "motivo": "Calor durante o dia, mas a madrugada fresca (mínima de 15 °C) ajuda o corpo a se recuperar.",
+   "janela_critica": null,
+   "sensacao_min": 12,
+   "h_min": "00:00",
+   "sensacao_max": 30,
+   "h_max": "11:00",
+   "horas_previstas": 24,
+   "horas_calor": 8,
+   "periodos_calor": [
+    [
+     9,
+     16
+    ]
+   ],
+   "texto_calor": "09h às 16h",
+   "faixas": [
+    {
+     "chave": "moderado",
+     "nome": "Estresse moderado",
+     "de": 28.0,
+     "ate": 34.0,
+     "cor": "#facc15",
+     "fg": "#111111",
+     "emoji": "🟡",
+     "horas": 8,
+     "periodos": [
+      [
+       9,
+       16
+      ]
+     ],
+     "texto": "09h às 16h"
+    }
+   ],
+   "faixa_max": {
+    "chave": "moderado",
+    "nome": "Estresse moderado",
+    "cor": "#facc15",
+    "fg": "#111111",
+    "emoji": "🟡"
+   },
+   "uv_max": 9,
+   "uv_nome": "muito alto",
+   "h_uv_max": "13:00"
+  }
+ ],
+ "orientacoes": [
+  {
+   "nivel": 2,
+   "nome": "Calor Nível 2, Atenção",
+   "acao": "Hidratação e vigilância aos idosos",
+   "cor": "#854d0e",
+   "cor_bg": "#fef9c3",
+   "emoji": "🟡",
+   "dias": [
+    "2026-12-02"
+   ],
+   "rotulos": [
+    "Hoje"
+   ],
+   "horarios": [
+    {
+     "data": "2026-12-02",
+     "rotulo": "Hoje",
+     "texto": "10h às 15h"
+    }
+   ],
+   "orientacoes": [
+    "Beba um copo de água a cada 15 a 20 minutos em campo, mesmo sem sede.",
+    "Use os EPIs (boné ou chapéu, protetor solar, roupa leve e clara) e faça pausas na sombra.",
+    "Nas visitas, dê atenção a idosos, crianças pequenas e pessoas com doenças crônicas e oriente a hidratação."
+   ]
+  },
+  {
+   "nivel": 1,
+   "nome": "Calor Nível 1, Normalidade",
+   "acao": "Atividades físicas e trabalhos livres",
+   "cor": "#15803d",
+   "cor_bg": "#dcfce7",
+   "emoji": "🟢",
+   "dias": [
+    "2026-12-03",
+    "2026-12-04"
+   ],
+   "rotulos": [
+    "Amanhã",
+    "Sexta"
+   ],
+   "horarios": [],
+   "orientacoes": [
+    "Atividades externas na rotina normal.",
+    "Leve garrafa de água e use protetor solar e boné ou chapéu."
+   ]
+  }
+ ],
+ "sinais_alerta": "Tontura, dor de cabeça, náusea, cãibras, fraqueza, confusão mental ou pele muito quente. Pare a atividade, vá para a sombra, afrouxe a roupa, molhe o corpo e beba água se estiver consciente. Desmaio, confusão ou convulsão: SAMU 192."
+}
