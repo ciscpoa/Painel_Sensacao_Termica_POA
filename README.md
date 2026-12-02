@@ -2,8 +2,8 @@
 
 Painel público com a previsão diária do PoaClima/Catavento e os alertas de calor para os próximos
 5 dias, pelos gatilhos do Protocolo de Calor de Porto Alegre (Temporada 2026/2027). A página fica
-em `docs/` e é publicada pelo GitHub Pages. Uma automação (GitHub Actions) refaz a coleta a cada
-3 horas.
+em `docs/` e é publicada pelo GitHub Pages. Uma automação (GitHub Actions) refaz a previsão a cada
+3 horas e as estações a cada 15 minutos.
 
 ## O que o painel mostra
 
@@ -93,8 +93,67 @@ Depois, abra `docs/index.html` no navegador.
 | `calor/previsao.py` | Download (Open-Meteo), vizinhança de 55 km e probabilidade de chuva (NMEP) |
 | `calor/poaclima.py` | Coleta, rótulos e validação da previsão diária do PoaClima/Catavento |
 | `gerar_painel.py` | Junta as duas fontes, preserva os alertas e grava `docs/dados/previsao.js` e `previsao.json` |
+| `calor/estacoes.py` + `atualizar_estacoes.py` | Estações Helper, Tmrt/UTCI observada e subprefeituras (`docs/dados/estacoes.json`) |
+| `calor/mensagem.py` + `gerar_mensagem.py` | Mensagem "Calor e trabalho na rua" (hoje + 2 dias) em `docs/mensagem/` |
 | `docs/` | Página do painel (HTML + D3, sem servidor) |
-| `.github/workflows/atualizar_painel.yml` | Atualização automática a cada 3 horas |
+| `.github/workflows/atualizar_painel.yml` | Previsão a cada 3 horas; estações a cada 15 minutos (disparo externo) |
+
+## Mensagem "Calor e trabalho na rua" (hoje + 2 dias)
+
+`gerar_mensagem.py` lê `docs/dados/previsao.json` (sem acessar a rede) e grava em `docs/mensagem/`
+uma tabela com, para hoje e os dois dias seguintes, o nível de calor do protocolo, a sensação
+térmica (UTCI) mínima e máxima com os horários e as horas de estresse por calor (UTCI ≥ 28 °C),
+com os períodos de cada faixa (moderado, forte, muito forte, extremo). Em seguida vêm as
+orientações para as equipes de saúde que trabalham na rua (ACS, ACE, vigilância, Consultório na
+Rua), agrupadas pelo nível de calor do protocolo, com a ação do nível e o horário crítico de cada
+dia. A hidratação de um copo a cada 15 a 20 minutos segue o NIOSH.
+
+| Arquivo | Uso |
+|---|---|
+| `whatsapp.txt` | Texto para colar no WhatsApp; a tabela vai em bloco de largura fixa (até 34 caracteres) |
+| `mensagem.png` | A mesma tabela em imagem (1080 px), para grupos |
+| `index.html` | Página com botão "Copiar texto para o WhatsApp": https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/mensagem/ |
+| `mensagem.md` | Markdown (Teams, e-mail) |
+| `mensagem.json` | Resumo estruturado |
+
+Os textos das orientações ficam nos dicionários `ORIENTACOES_NIVEL` e `SINAIS_ALERTA` de
+`calor/mensagem.py`. A automação gera a mensagem em toda execução; sem mudança, nada é gravado.
+
+```bash
+python gerar_mensagem.py                    # grava os arquivos e mostra o texto do WhatsApp
+python gerar_mensagem.py --hoje 2026-12-03  # outra data de referência
+```
+
+## Estações Helper
+
+Desde 02/12/2026 a Helper serve as estações pela rota do aplicativo POA Clima
+(`api.helpertecnologia.com.br/defesa-civil/bff/public/dashboard/weather-monitor/poadc`, com o
+cabeçalho `x-timezone`). A rota antiga (`dashboard/weather-monitor/public/sensors`) responde 404.
+A rota nova publica só temperatura, chuva acumulada e vento médio em km/h (convertido para m/s),
+além das coordenadas de cada estação, que passam a ser usadas no lugar das estimadas. Como a
+umidade relativa deixou de ser publicada, ela é estimada pelo ponto de orvalho do ECMWF IFS no
+horário da leitura, combinado com a temperatura medida na estação (Magnus; campo `ur_fonte`).
+O painel marca essa umidade como "estimada". Rajada, direção do vento e radiação da estação
+ficam sem valor.
+
+## Disparo externo a cada 15 minutos
+
+A agenda do GitHub Actions (`schedule`) é de melhor esforço e, neste repositório, disparou só 2 a
+3 vezes por dia em vez de 96. Para as estações atualizarem a cada 15 minutos, um agendador
+externo deve chamar a API do GitHub:
+
+1. Crie um token *fine-grained* no GitHub com acesso só a este repositório e a permissão
+   **Actions: Read and write**.
+2. Em um agendador (por exemplo cron-job.org ou o servidor local do CISC), crie duas tarefas
+   `POST https://api.github.com/repos/ciscpoa/Painel_Sensacao_Termica_POA/actions/workflows/atualizar_painel.yml/dispatches`
+   com os cabeçalhos `Authorization: Bearer TOKEN`, `Accept: application/vnd.github+json` e
+   `X-GitHub-Api-Version: 2022-11-28`:
+   - a cada 15 minutos, corpo `{"ref":"main","inputs":{"tarefa":"estacoes"}}`;
+   - a cada 3 horas, corpo `{"ref":"main","inputs":{"tarefa":"previsao"}}`.
+
+No servidor do CISC, o mesmo pode ser feito com o GitHub CLI no cron:
+`gh workflow run atualizar_painel.yml -R ciscpoa/Painel_Sensacao_Termica_POA -f tarefa=estacoes`.
+Os `schedule` do workflow continuam como reserva.
 
 ## Observações sobre o código de origem
 
