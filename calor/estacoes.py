@@ -58,7 +58,8 @@ URL_OPEN_METEO_IFS = (
     "https://api.open-meteo.com/v1/ecmwf"
 )
 
-ALTURA_ANEMOMETRO_M = 10.0
+ALTURA_REFERENCIA_UTCI_M = 10.0
+ALTURA_ANEMOMETRO_M = 6.0
 RUGOSIDADE_Z0_M = 0.01
 
 MODELO_RADIACAO = (
@@ -1175,27 +1176,22 @@ def coletar_estacoes_helper(
                     # A rajada é disponibilizada no painel,
                     # mas não substitui o vento médio na UTCI.
 
-                    v_10 = vento
+                   v_10 = vento
 
-                    if (
-                        ALTURA_ANEMOMETRO_M != 10.0
-                        and ALTURA_ANEMOMETRO_M > RUGOSIDADE_Z0_M
-                    ):
+                   if ALTURA_ANEMOMETRO_M != ALTURA_REFERENCIA_UTCI_M:
 
-                        v_10 *= (
+                       if ALTURA_ANEMOMETRO_M <= RUGOSIDADE_Z0_M:
+                          raise ValueError("Altura do anemômetro incompatível com z0.")
 
-                            math.log(
-                                10.0 / RUGOSIDADE_Z0_M
-                            )
-
-                            /
-
-                            math.log(
-                                ALTURA_ANEMOMETRO_M
-                                / RUGOSIDADE_Z0_M
-                            )
-
-                        )
+                       v_10 *= (
+                           math.log(
+                               ALTURA_REFERENCIA_UTCI_M / RUGOSIDADE_Z0_M
+                           )
+                           /
+                           math.log(
+                               ALTURA_ANEMOMETRO_M / RUGOSIDADE_Z0_M
+                           )
+                       )
 
                     # ----------------------------------------
                     # 12. CÁLCULO DA UTCI
