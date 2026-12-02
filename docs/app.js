@@ -362,6 +362,8 @@
     return g.inicio === g.fim ? `${a}h` : `${a}h às ${b}h`;
   };
   const textoPeriodos = (grupos) => grupos.map(textoPeriodo).join(" · ");
+  // A rota nova da Helper (02/12/2026) não publica umidade; ela é estimada pelo ECMWF IFS.
+  const urEstimada = (p) => Boolean(p && p.ur_fonte && !String(p.ur_fonte).startsWith("Helper"));
   const listaPeriodos = (grupos) => el("ul", { class: "lista-periodos" }, ...grupos.map((g) => el("li", {}, textoPeriodo(g))));
 
   function renderSensacao() {
@@ -402,7 +404,7 @@
       ),
 
       el("div", {},
-        el("span", {}, "Umidade"),
+        el("span", {}, urEstimada(est) ? "Umidade (estimada)" : "Umidade"),
         el("strong", {}, est.ur_pct == null ? "—" : `${f0(est.ur_pct)}%`)
       ),
 
@@ -1838,7 +1840,7 @@
         linha1.textContent = `UTCI: ${p.utci_c ?? "—"} °C (${p.faixa ?? "faixa não informada"})`;
         const linha2 = document.createElement("div");
         linha2.style.color = "#111827";
-        linha2.textContent = `Ta: ${p.ta_c ?? "—"} °C · UR: ${p.ur_pct ?? "—"}%`;
+        linha2.textContent = `Ta: ${p.ta_c ?? "—"} °C · UR: ${p.ur_pct ?? "—"}%${urEstimada(p) ? " (estimada)" : ""}`;
         conteudo.append(titulo, linha1, linha2);
         new maplibregl.Popup({ maxWidth: "260px", className: "popup-legivel" })
           .setLngLat(feature.geometry.coordinates)
