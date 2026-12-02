@@ -1,8 +1,13 @@
 
 """Coleta das 10 estações Helper de Porto Alegre e cálculo de Tmrt/UTCI.
 
-A coleta utiliza a rota weather-monitor da API Helper, filtrando as estações
-pelo contract_id de Porto Alegre.
+A coleta utiliza a rota pública weather-monitor do aplicativo POA Clima
+(clima.helpertecnologia.com.br/poadc). Em 02/12/2026 a Helper desativou a rota
+antiga (dashboard/weather-monitor/public/sensors, HTTP 404). A rota nova exige o
+cabeçalho x-timezone e publica somente temperatura, chuva acumulada e vento médio
+(em km/h). Como a umidade relativa deixou de ser publicada, ela é estimada pelo
+ponto de orvalho do ECMWF IFS no horário da leitura, combinado com a temperatura
+medida na estação (ver _ur_por_ponto_de_orvalho).
 
 A radiação de onda curta utilizada nas estações vem do satélite NOAA GOES-19,
 por meio da Satellite Radiation API do Open-Meteo, em resolução nativa de
@@ -42,13 +47,34 @@ FUSO_POA = ZoneInfo("America/Sao_Paulo")
 # Identificador do contrato de Porto Alegre.
 CONTRACT_ID_POA = "61898029-2a65-4789-93b3-d58be1898d93"
 
-# Rota validada no teste: HTTP 200.
-# A rota retorna estações de diferentes contratos.
-# O filtro do contrato é realizado no próprio coletor.
+# Rota usada pelo aplicativo POA Clima desde 02/12/2026 (a rota antiga
+# dashboard/weather-monitor/public/sensors passou a responder 404).
+# Sem o cabeçalho x-timezone a API responde 400.
 URL_API_HELPER = (
-    "https://api.helpertecnologia.com.br/"
-    "dashboard/weather-monitor/public/sensors"
+    "https://api.helpertecnologia.com.br/defesa-civil/"
+    "bff/public/dashboard/weather-monitor/poadc"
 )
+
+PARAMS_API_HELPER = {"station_type": "METEOROLOGICAL"}
+
+CABECALHOS_API_HELPER = {
+    "Accept": "application/json",
+    "x-timezone": "America/Sao_Paulo",
+    "Origin": "https://clima.helpertecnologia.com.br",
+    "Referer": "https://clima.helpertecnologia.com.br/poadc",
+    "User-Agent": (
+        "CISC-Painel-Calor/1.0 "
+        "(+https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/)"
+    ),
+}
+
+# Umidade relativa estimada quando a estação não publica o sensor humidity.
+MODELO_UMIDADE = (
+    "Estimada: ponto de orvalho ECMWF IFS + temperatura da estação"
+)
+
+# Caixa de Porto Alegre para aceitar as coordenadas publicadas pela API.
+LIMITES_POA = (-30.30, -29.90, -51.35, -51.00)
 
 URL_OPEN_METEO_SATELLITE = (
     "https://satellite-api.open-meteo.com/v1/archive"
@@ -81,8 +107,9 @@ IDADE_MAXIMA_GOES_MIN = 45.0
 # ESTAÇÕES HELPER DE PORTO ALEGRE
 # ============================================================
 
-# Coordenadas estimadas a partir dos marcadores do mapa PoaClima.
-# Substituir por coordenadas GPS quando estiverem disponíveis.
+# Coordenadas estimadas a partir dos marcadores do mapa PoaClima. Desde a rota
+# nova, a API publica latitude e longitude de cada estação, que têm preferência;
+# estes valores ficam como reserva (ver _coordenadas_estacao).
 
 HELPER_STATIONS: dict[str, tuple[str, float, float]] = {
 
@@ -209,7 +236,14 @@ def _parse_ts(
     radiação GOES posterior a observações anteriores.
     """
 
-    # Primeiro verifica timestamps no objeto principal.
+    # As leituras essenciais têm preferência; o horário do objeto principal
+    # fica como reserva (logo abaixo).
+    leituras_ts = _ts_leituras_essenciais(est)
+
+    if leituras_ts is not None:
+
+        return leituras_ts
+
     for k in (
         "updated_at",
         "last_update",
@@ -239,8 +273,22 @@ def _parse_ts(
 
                 pass
 
-    # Na rota Helper utilizada, o horário fica dentro de readings.
-    leituras = est.get("readings") or est.get("sensors") or []
+    # Fallback somente quando a API não fornece horário.
+    return agora_utc if est else None
+
+
+def _ts_leituras_essenciais(
+    est: dict[str, Any]
+) -> datetime | None:
+
+    """Horário mais antigo entre as leituras essenciais da estação."""
+
+    leituras = (
+        est.get("readings")
+        or est.get("sensor_readings")
+        or est.get("sensors")
+        or []
+    )
 
     timestamps = []
 
@@ -290,8 +338,7 @@ def _parse_ts(
 
         return min(timestamps)
 
-    # Fallback somente quando a API não fornece horário.
-    return agora_utc if est else None
+    return None
 
 
 # ============================================================
@@ -321,6 +368,11 @@ def _extrair_sensores(
 
     if leituras is None:
 
+        # Rota nova (bff/public/dashboard/weather-monitor).
+        leituras = est.get("sensor_readings")
+
+    if leituras is None:
+
         leituras = est.get("sensors")
 
     sensores: dict[str, Any] = {}
@@ -342,6 +394,20 @@ def _extrair_sensores(
                 "value",
                 leitura.get("valor")
             )
+
+            # A rota nova publica o vento em km/h; o cálculo usa m/s.
+            unidade = str(
+                leitura.get("unit") or ""
+            ).strip().lower().replace(" ", "")
+
+            if (
+                tipo in ("wind_speed", "wind_burst")
+                and unidade in ("km/h", "kmh", "km/hr")
+            ):
+
+                n_vento = _num(valor)
+
+                valor = None if n_vento is None else n_vento / 3.6
 
             if tipo:
 
@@ -420,7 +486,8 @@ def _normalizar_respostas(
 # ============================================================
 
 def _coletar_radiacao_goes19(
-    timeout: int = 45
+    timeout: int = 45,
+    coordenadas: dict[str, tuple[float, float]] | None = None,
 ) -> dict[str, dict[str, Any]]:
 
     """
@@ -431,13 +498,18 @@ def _coletar_radiacao_goes19(
 
     ids = list(HELPER_STATIONS)
 
+    coordenadas = coordenadas or {
+        sid: (HELPER_STATIONS[sid][1], HELPER_STATIONS[sid][2])
+        for sid in ids
+    }
+
     latitudes = [
-        HELPER_STATIONS[sid][1]
+        coordenadas[sid][0]
         for sid in ids
     ]
 
     longitudes = [
-        HELPER_STATIONS[sid][2]
+        coordenadas[sid][1]
         for sid in ids
     ]
 
@@ -499,7 +571,8 @@ def _coletar_radiacao_goes19(
 # ============================================================
 
 def _coletar_cobertura_nuvens_ifs(
-    timeout: int = 45
+    timeout: int = 45,
+    coordenadas: dict[str, tuple[float, float]] | None = None,
 ) -> dict[str, dict[str, Any]]:
 
     """
@@ -511,13 +584,18 @@ def _coletar_cobertura_nuvens_ifs(
 
     ids = list(HELPER_STATIONS)
 
+    coordenadas = coordenadas or {
+        sid: (HELPER_STATIONS[sid][1], HELPER_STATIONS[sid][2])
+        for sid in ids
+    }
+
     latitudes = [
-        HELPER_STATIONS[sid][1]
+        coordenadas[sid][0]
         for sid in ids
     ]
 
     longitudes = [
-        HELPER_STATIONS[sid][2]
+        coordenadas[sid][1]
         for sid in ids
     ]
 
@@ -531,7 +609,8 @@ def _coletar_cobertura_nuvens_ifs(
             f"{v:.5f}" for v in longitudes
         ),
 
-        "hourly": "cloud_cover",
+        # dew_point_2m estima a umidade quando a estação não a publica.
+        "hourly": "cloud_cover,dew_point_2m",
 
         "timezone": "UTC",
 
@@ -764,11 +843,59 @@ def _interpolar_cobertura_ifs(
     instante: pd.Timestamp
 ) -> float | None:
 
+    valor = _interpolar_ifs(resposta, instante, "cloud_cover")
+
+    return None if valor is None else float(np.clip(valor, 0.0, 100.0))
+
+
+def _ur_por_ponto_de_orvalho(
+    ta: float,
+    td: float
+) -> float:
+
+    """Umidade relativa (%) pela fórmula de Magnus (Alduchov e Eskridge, 1996)."""
+
+    def es(t: float) -> float:
+        return 6.1094 * math.exp(17.625 * t / (t + 243.04))
+
+    return float(np.clip(100.0 * es(td) / es(ta), 1.0, 100.0))
+
+
+def _coordenadas_estacao(
+    est: dict[str, Any],
+    padrao: tuple[float, float]
+) -> tuple[float, float]:
+
+    """Latitude e longitude publicadas pela API, se estiverem em Porto Alegre."""
+
+    lat = _num(est.get("latitude")) if est else None
+    lon = _num(est.get("longitude")) if est else None
+
+    lat_min, lat_max, lon_min, lon_max = LIMITES_POA
+
+    if (
+        lat is not None and lon is not None
+        and lat_min <= lat <= lat_max
+        and lon_min <= lon <= lon_max
+    ):
+        return lat, lon
+
+    return padrao
+
+
+def _interpolar_ifs(
+    resposta: dict[str, Any],
+    instante: pd.Timestamp,
+    variavel: str
+) -> float | None:
+
+    """Interpola linearmente no tempo uma variável horária do IFS."""
+
     hourly = resposta.get("hourly") or {}
 
     tempos_raw = hourly.get("time") or []
 
-    valores = hourly.get("cloud_cover") or []
+    valores = hourly.get(variavel) or []
 
     if (
         not tempos_raw
@@ -811,7 +938,7 @@ def _interpolar_cobertura_ifs(
         )
     )
 
-    return float(np.clip(valor, 0.0, 100.0))
+    return valor
 
 
 # ============================================================
@@ -851,9 +978,9 @@ def coletar_estacoes_helper(
 
         URL_API_HELPER,
 
-        headers={
-            "Accept": "application/json"
-        },
+        params=PARAMS_API_HELPER,
+
+        headers=CABECALHOS_API_HELPER,
 
         timeout=timeout,
 
@@ -909,12 +1036,12 @@ def coletar_estacoes_helper(
             est.get("contract_id", "")
         ).strip()
 
-        # A rota antiga retorna vários contratos.
-        # Somente o contrato de Porto Alegre será utilizado.
-        if contrato != CONTRACT_ID_POA:
+        # A rota antiga retornava vários contratos. A rota nova já é
+        # exclusiva de Porto Alegre (poadc) e não traz contract_id.
+        if contrato and contrato != CONTRACT_ID_POA:
             continue
 
-        sid = est.get("station_id")
+        sid = est.get("station_id") or est.get("id")
 
         if sid in HELPER_STATIONS:
 
@@ -936,9 +1063,9 @@ def coletar_estacoes_helper(
         })
 
         raise RuntimeError(
-            "A API Helper respondeu, mas nenhuma estação "
-            "cadastrada de Porto Alegre foi encontrada para "
-            f"o contrato {CONTRACT_ID_POA}. "
+            "A API Helper respondeu, mas nenhuma das estações "
+            "cadastradas em HELPER_STATIONS veio na resposta "
+            f"({len(body)} itens). "
             f"Contratos presentes na resposta: {contratos[:10]}"
         )
 
@@ -948,6 +1075,15 @@ def coletar_estacoes_helper(
         "foram encontradas no contrato de Porto Alegre."
     )
 
+    # Coordenadas publicadas pela API (reserva: HELPER_STATIONS).
+    coordenadas = {
+        sid: _coordenadas_estacao(
+            por_id.get(sid) or {},
+            (lat_padrao, lon_padrao),
+        )
+        for sid, (_, lat_padrao, lon_padrao) in HELPER_STATIONS.items()
+    }
+
     # --------------------------------------------------------
     # 3. CONSULTA À RADIAÇÃO GOES-19
     # --------------------------------------------------------
@@ -955,7 +1091,8 @@ def coletar_estacoes_helper(
     try:
 
         radiacao_por_id = _coletar_radiacao_goes19(
-            timeout=timeout
+            timeout=timeout,
+            coordenadas=coordenadas,
         )
 
         erro_radiacao = None
@@ -977,7 +1114,8 @@ def coletar_estacoes_helper(
     try:
 
         nuvens_por_id = _coletar_cobertura_nuvens_ifs(
-            timeout=timeout
+            timeout=timeout,
+            coordenadas=coordenadas,
         )
 
         erro_nuvens = None
@@ -998,7 +1136,9 @@ def coletar_estacoes_helper(
 
     features = []
 
-    for sid, (nome_padrao, lat, lon) in HELPER_STATIONS.items():
+    for sid, (nome_padrao, _, _) in HELPER_STATIONS.items():
+
+        lat, lon = coordenadas[sid]
 
         est = por_id.get(sid) or {}
 
@@ -1039,6 +1179,30 @@ def coletar_estacoes_helper(
             est,
             agora_utc
         )
+
+        # Umidade: sensor da estação ou, na falta dele, ponto de orvalho
+        # do ECMWF IFS no horário da leitura com a temperatura medida.
+        fonte_ur = "Helper (sensor da estação)" if ur is not None else None
+        td_ifs = None
+
+        if (
+            ur is None
+            and ta is not None
+            and dt_obs is not None
+            and nuvens_por_id.get(sid)
+        ):
+
+            td_ifs = _interpolar_ifs(
+                nuvens_por_id[sid],
+                pd.Timestamp(dt_obs),
+                "dew_point_2m",
+            )
+
+            if td_ifs is not None:
+
+                ur = round(_ur_por_ponto_de_orvalho(ta, td_ifs), 1)
+
+                fonte_ur = MODELO_UMIDADE
 
         v_10 = None
         rad = None
@@ -1213,6 +1377,10 @@ def coletar_estacoes_helper(
                     status = (
                         "Calculado "
                         "(Helper + GOES-19 + Tmrt ERA5-HEAT + UTCI)"
+                        if fonte_ur != MODELO_UMIDADE else
+                        "Calculado "
+                        "(Helper + GOES-19 + Tmrt ERA5-HEAT + UTCI; "
+                        "umidade estimada pelo ECMWF IFS)"
                     )
 
                 except Exception as erro:
@@ -1250,6 +1418,13 @@ def coletar_estacoes_helper(
             "ta_c": ta,
 
             "ur_pct": ur,
+
+            # Origem da umidade: sensor da estação ou estimativa IFS.
+            "ur_fonte": fonte_ur,
+
+            "ponto_orvalho_ifs_c": (
+                round(td_ifs, 2) if td_ifs is not None else None
+            ),
 
             # Vento médio em m/s.
             "vento_ms": vento,
