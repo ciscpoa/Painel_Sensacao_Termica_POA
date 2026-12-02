@@ -16,6 +16,7 @@ from contextlib import contextmanager
 import datetime as dt
 import json
 import re
+import unicodedata
 import socket
 import time
 from zoneinfo import ZoneInfo
@@ -195,18 +196,151 @@ def _ponto_no_poligono(lat: float, lon: float, pares: list[tuple[float, float]])
     return dentro
 
 
+
+def _normalizar_nome_municipio(valor: str) -> str:
+    """Normaliza o nome, sem confundir município com região."""
+    texto = unicodedata.normalize("NFKD", str(valor))
+    texto = "".join(
+        c for c in texto
+        if not unicodedata.combining(c)
+    )
+    texto = texto.lower().strip()
+
+    texto = re.sub(
+        r"\s*\(\s*\d{7}\s*\)\s*$", "", texto
+    )
+
+    texto = re.sub(
+        r"\s*[-/]\s*(?:rs|rio grande do sul)$",
+        "", texto
+    )
+
+    texto = re.sub(
+        r"\s*\(\s*rs\s*\)$", "", texto
+    )
+
+    texto = re.sub(
+        r"^municipio\s+(?:de\s+)?", "", texto
+    )
+
+    return re.sub(
+        r"\s+", " ", texto
+    ).strip(" \t.-/")
+
+
+def _registro_municipio_e_poa(item) -> bool:
+    """Verifica o nome ou código IBGE de um município."""
+
+    if isinstance(item, dict):
+
+        campos_codigo = (
+            "codigo_ibge",
+            "cod_ibge",
+            "geocodigo",
+            "geocode",
+            "codigo",
+            "ibge",
+        )
+
+        for campo in campos_codigo:
+            valor = item.get(campo)
+
+            if (
+                valor is not None
+                and re.sub(r"\D", "", str(valor)) == _IBGE_POA
+            ):
+                return True
+
+        campos_nome = (
+            "nome",
+            "municipio",
+            "municipio_nome",
+            "name",
+            "cidade",
+        )
+
+        for campo in campos_nome:
+            valor = item.get(campo)
+
+            if (
+                isinstance(valor, str)
+                and _normalizar_nome_municipio(valor)
+                == "porto alegre"
+            ):
+                return True
+
+        return any(
+            _registro_municipio_e_poa(valor)
+            for valor in item.values()
+            if isinstance(valor, (dict, list, tuple))
+        )
+
+    if isinstance(item, (list, tuple)):
+        return any(
+            _registro_municipio_e_poa(valor)
+            for valor in item
+        )
+
+    if isinstance(item, (int, float)):
+        return str(int(item)) == _IBGE_POA
+
+    if isinstance(item, str):
+
+        texto = item.strip()
+
+        if (
+            re.fullmatch(r"\d{7}", texto)
+            and texto == _IBGE_POA
+        ):
+            return True
+
+        if re.search(r"\(\s*4314902\s*\)", texto):
+            return True
+
+        return (
+            _normalizar_nome_municipio(texto)
+            == "porto alegre"
+        )
+
+    return False
+
+
 def _abrange_poa(av: dict) -> str | None:
-    texto = json.dumps(av, ensure_ascii=False, default=str).lower()
-    if _IBGE_POA in texto:
-        return "município (IBGE 4314902)"
-    for termo in _TERMOS_POA[1:]:
-        if termo in texto:
-            return "área do aviso"
-    for campo in ("poligono", "poligonos", "geometry", "area_poligono", "polygon"):
-        pares = _pontos_do_poligono(av.get(campo))
-        if pares and _ponto_no_poligono(_POA_LAT, _POA_LON, pares):
-            return "polígono do aviso contém Porto Alegre"
+    """
+    Considera o aviso válido somente quando Porto Alegre
+    aparece explicitamente na lista oficial de municípios.
+    """
+
+    municipios = av.get("municipios")
+
+    if municipios is None:
+        return None
+
+    if isinstance(municipios, str):
+
+        # A API do INMET utiliza texto separado por vírgulas.
+        itens = [
+            parte.strip()
+            for parte in re.split(r"[,;]", municipios)
+            if parte.strip()
+        ]
+
+    elif isinstance(municipios, (list, tuple)):
+
+        itens = list(municipios)
+
+    else:
+
+        itens = [municipios]
+
+    if any(
+        _registro_municipio_e_poa(item)
+        for item in itens
+    ):
+        return "município na lista oficial (IBGE 4314902)"
+
     return None
+
 
 
 def _texto_util(valor) -> str:
