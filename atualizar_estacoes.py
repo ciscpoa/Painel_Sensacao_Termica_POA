@@ -135,6 +135,12 @@ def main() -> None:
             "componentes instantâneas (W/m²); atraso operacional típico ~20 min"
         ),
         "metodo_tmrt": "ERA5-HEAT adaptado: Jendritzky + Hardy + Idso/Unsworth-Monteith",
+        "fonte_estacoes": estacoes.URL_API_HELPER,
+        "fonte_umidade": (
+            "Sensor da estação quando publicado; senão, "
+            + estacoes.MODELO_UMIDADE
+            + " (Magnus, Alduchov e Eskridge 1996)"
+        ),
         "nota_particao_radiacao": (
             "GHI observado por GOES-19; DNI, DHI e direta horizontal derivados "
             "pelo particionamento Razo, Müller e Witwer da Satellite Radiation API"
