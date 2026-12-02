@@ -1041,6 +1041,7 @@ def coletar_estacoes_helper(
         )
 
         v_10 = None
+        rad = None
 
         ghi = None
         dni = None
@@ -1176,7 +1177,7 @@ def coletar_estacoes_helper(
                     # A rajada é disponibilizada no painel,
                     # mas não substitui o vento médio na UTCI.
 
-                   v_10 = vento
+                    v_10 = float(vento)
 
                     if ALTURA_ANEMOMETRO_M != ALTURA_REFERENCIA_UTCI_M:
 
@@ -1253,7 +1254,7 @@ def coletar_estacoes_helper(
             # Vento médio em m/s.
             "vento_ms": vento,
             "vento_10m_ms": (
-            round(v_10, 3) if v_10 is not None else None
+                round(v_10, 3) if v_10 is not None else None
             ),
 
             "altura_anemometro_m": ALTURA_ANEMOMETRO_M,
