@@ -1,4 +1,10 @@
 # Previsão meteorológica a cada 3 h; estações + alertas regionais a cada 15 min.
+#
+# A agenda do GitHub (schedule) é "melhor esforço": em dez/2026 ela disparou só 2 a 3 vezes
+# por dia neste repositório, em vez de 96. Por isso o ritmo de 15 minutos deve vir de um
+# disparo externo (cron-job.org ou o servidor do CISC) pela API workflow_dispatch, com
+# inputs.tarefa = "estacoes" a cada 15 min e "previsao" a cada 3 h. Ver o README.
+# Os schedules abaixo ficam como reserva.
 name: Atualizar painel de sensação térmica
 
 on:
@@ -7,6 +13,12 @@ on:
     - cron: "8,23,38,53 * * * *"  # estações e alertas regionais
     - cron: "10 */3 * * *"        # previsão meteorológica
   workflow_dispatch:
+    inputs:
+      tarefa:
+        description: "O que atualizar"
+        type: choice
+        options: [tudo, estacoes, previsao]
+        default: tudo
   push:
     branches: [main]
 
@@ -17,13 +29,15 @@ permissions:
 
 jobs:
   gerar:
-    # Separa schedule de push/manual para que um commit de interface não
-    # substitua uma execução de estações que esteja aguardando na fila.
+    # Um grupo por tipo de tarefa: um disparo de estações não substitui o de previsão na fila.
     concurrency:
-      group: gerar-${{ github.repository }}-${{ github.event.schedule || github.event_name }}
+      group: gerar-${{ github.repository }}-${{ github.event.schedule || inputs.tarefa || github.event_name }}
       cancel-in-progress: false
     if: ${{ github.event_name != 'push' || github.actor != 'github-actions[bot]' }}
     runs-on: ubuntu-latest
+    env:
+      FAZ_PREVISAO: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tarefa != 'estacoes') || github.event.schedule == '10 */3 * * *' }}
+      FAZ_ESTACOES: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tarefa != 'previsao') || github.event.schedule == '8,23,38,53 * * * *' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,55 +52,85 @@ jobs:
       - name: Instalar dependências
         run: pip install -r requirements.txt
 
-      - name: Testar os gatilhos do protocolo
+      - name: Testar os gatilhos do protocolo, a mensagem e a coleta das estações
         run: python -m pytest -q tests
 
       - name: Gerar previsão meteorológica (ciclo de 3 horas)
         id: previsao
-        if: ${{ github.event_name != 'schedule' || github.event.schedule == '10 */3 * * *' }}
+        if: ${{ env.FAZ_PREVISAO == 'true' }}
         run: python gerar_painel.py
 
       - name: Atualizar estações Helper + UTCI + alertas regionais POA Clima
         id: estacoes
-        if: ${{ github.event_name != 'schedule' || github.event.schedule == '8,23,38,53 * * * *' }}
+        if: ${{ env.FAZ_ESTACOES == 'true' }}
         continue-on-error: true
         run: python atualizar_estacoes.py
 
       - name: Registrar falha na atualização das estações
         if: ${{ steps.estacoes.outcome == 'failure' }}
-        run: echo "A coleta das estações falhou. O arquivo JSON anterior foi preservado; consulte os diagnósticos acima para identificar a causa por estação."
+        run: echo "::warning::A coleta das estações falhou. O arquivo JSON anterior foi preservado; consulte os diagnósticos acima para identificar a causa por estação."
 
-      # Um único commit agrega os resultados disponíveis nesta execução.
+      # Lê só docs/dados/previsao.json (sem rede). Roda em toda execução para que, depois da
+      # meia-noite, "Hoje" já aponte para o novo dia; sem mudança, nada é gravado.
+      - name: Gerar mensagem "Calor e trabalho na rua" (hoje + 2 dias)
+        id: mensagem
+        continue-on-error: true
+        run: python gerar_mensagem.py --silencioso
+
+      # Um único commit agrega os resultados disponíveis nesta execução. Em vez de rebase (que
+      # entrava em conflito quando duas execuções gravavam os mesmos arquivos), os arquivos
+      # gerados são guardados, o ramo é alinhado a origin/main e os arquivos são repostos.
+      # O index.html não é reposto: só a versão (?v=) é carimbada de novo sobre a versão mais
+      # recente, para não desfazer edições feitas no meio tempo.
       - name: Persistir arquivos gerados
-        if: ${{ steps.previsao.outcome == 'success' || steps.estacoes.outcome == 'success' }}
+        if: ${{ steps.previsao.outcome == 'success' || steps.estacoes.outcome == 'success' || steps.mensagem.outcome == 'success' }}
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          ARQUIVOS=()
+          VERSAO=""
           if [ "${{ steps.previsao.outcome }}" = "success" ]; then
-            git add -A docs/dados/previsao.js docs/dados/previsao.json docs/index.html docs/alerta docs/img/compartilhar.png
+            ARQUIVOS+=(docs/dados/previsao.js docs/dados/previsao.json docs/alerta docs/img/compartilhar.png)
+            VERSAO=$(grep -oP 'app\.js\?v=\K[0-9]+' docs/index.html | head -1 || true)
           fi
-
           if [ "${{ steps.estacoes.outcome }}" = "success" ]; then
-            git add -A docs/dados/estacoes.json
+            ARQUIVOS+=(docs/dados/estacoes.json)
+          fi
+          if [ "${{ steps.mensagem.outcome }}" = "success" ]; then
+            ARQUIVOS+=(docs/mensagem)
           fi
 
-          if git diff --cached --quiet; then
-            echo "Nenhum arquivo gerado mudou."
-            exit 0
-          fi
-
-          git commit -m "Atualiza dados do painel"
+          GUARDA=$(mktemp -d)
+          tar -cf "$GUARDA/gerados.tar" "${ARQUIVOS[@]}"
 
           for tentativa in 1 2 3; do
             git fetch origin main
-            git rebase origin/main
+            git reset --hard origin/main
+            # Pastas geradas são substituídas por inteiro (páginas de dias antigos saem).
+            for item in "${ARQUIVOS[@]}"; do
+              if tar -tf "$GUARDA/gerados.tar" "$item/" >/dev/null 2>&1; then rm -rf "$item"; fi
+            done
+            tar -xf "$GUARDA/gerados.tar"
+            git add -A "${ARQUIVOS[@]}"
+            if [ -n "$VERSAO" ]; then
+              sed -i -E "s#((app\.js|dados/previsao\.js|lib/d3\.min\.js|img/compartilhar\.png)\?v=)[^\"]*\"#\1${VERSAO}\"#g" docs/index.html
+              git add docs/index.html
+            fi
+
+            if git diff --cached --quiet; then
+              echo "Nenhum arquivo gerado mudou."
+              exit 0
+            fi
+
+            git commit -m "Atualiza dados do painel"
             if git push origin HEAD:main; then
               echo "Dados gerados persistidos no branch main."
               exit 0
             fi
-            echo "Push rejeitado na tentativa ${tentativa}; buscando novamente a branch main."
+            echo "Push rejeitado na tentativa ${tentativa}; alinhando de novo com a branch main."
+            sleep $((tentativa * 5))
           done
 
           echo "Não foi possível persistir os dados após três tentativas."
