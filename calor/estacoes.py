@@ -1178,21 +1178,22 @@ def coletar_estacoes_helper(
 
                    v_10 = vento
 
-                   if ALTURA_ANEMOMETRO_M != ALTURA_REFERENCIA_UTCI_M:
+                    if ALTURA_ANEMOMETRO_M != ALTURA_REFERENCIA_UTCI_M:
 
-                       if ALTURA_ANEMOMETRO_M <= RUGOSIDADE_Z0_M:
-                          raise ValueError("Altura do anemômetro incompatível com z0.")
+                        if ALTURA_ANEMOMETRO_M <= RUGOSIDADE_Z0_M:
+                            raise ValueError(
+                                "Altura do anemômetro incompatível com z0."
+                            )
 
-                       v_10 *= (
-                           math.log(
-                               ALTURA_REFERENCIA_UTCI_M / RUGOSIDADE_Z0_M
-                           )
-                           /
-                           math.log(
-                               ALTURA_ANEMOMETRO_M / RUGOSIDADE_Z0_M
-                           )
-                       )
-
+                        v_10 *= (
+                            math.log(
+                                ALTURA_REFERENCIA_UTCI_M / RUGOSIDADE_Z0_M
+                            )
+                            /
+                            math.log(
+                                ALTURA_ANEMOMETRO_M / RUGOSIDADE_Z0_M
+                            )
+                        )
                     # ----------------------------------------
                     # 12. CÁLCULO DA UTCI
                     # ----------------------------------------
