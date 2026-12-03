@@ -231,7 +231,7 @@
 
   function criarImagemAlerta(d) {
     const canvas = document.createElement("canvas");
-    canvas.width = 1200; canvas.height = 746;
+    canvas.width = 1200; canvas.height = 716;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = d.cor_bg; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = d.cor_fg;
@@ -262,13 +262,11 @@
       }
       ctx.textAlign = "center"; ctx.fillStyle = fg; ctx.font = `800 ${ehDia ? 26 : 20}px "Public Sans", sans-serif`;
       ctx.fillText(String(n), x + SEG / 2, yy + hh / 2 + (ehDia ? 9 : 7));
-      ctx.fillStyle = d.cor_fg; ctx.font = `${ehDia ? 800 : 500} 17px "Public Sans", sans-serif`;
-      ctx.fillText(nomeNivel(n), x + SEG / 2, RY + RH + 34);
     }
 
     // Motivo centralizado e em negrito, abaixo da régua.
     ctx.fillStyle = d.cor_fg; ctx.font = '700 29px "Public Sans", sans-serif';
-    let y = desenharTexto(ctx, d.motivo, 60, 314, 1080, 34, 2, true);
+    let y = desenharTexto(ctx, d.motivo, 60, 284, 1080, 34, 2, true);
     ctx.textAlign = "left";
 
     const atual = sensacaoAgora(d), temUV = d.uv && apresentarUV(d.uv.max) != null;
@@ -284,7 +282,7 @@
     ];
 
     // Um único quadro branco, quatro linhas e um círculo preenchido por linha.
-    const compacto = y > 356, quadroTopo = y + 8, alturaQuadro = 180;
+    const compacto = y > 326, quadroTopo = y + 8, alturaQuadro = 180;
     ctx.fillStyle = "rgba(255,255,255,.45)"; caixa(ctx, 50, quadroTopo, 1100, alturaQuadro, 16);
     ctx.fillStyle = d.cor_fg; ctx.font = `650 ${compacto ? 23 : 25}px "Public Sans", sans-serif`;
     linhasInfo.forEach((texto, i) => {
@@ -342,15 +340,14 @@
 
   // ------------------------------------------------------------------ régua dos 5 níveis do protocolo
   // Mesmas cores da mensagem interna (calor/mensagem.py); o nível do dia fica maior e contornado.
+  // Só os números, sem os nomes dos níveis (pedido da Defesa Civil em 03/12/2026).
   const COR_REGUA_NIVEL = { 1: ["#16a34a", "#ffffff"], 2: ["#eab308", "#422006"], 3: ["#ea580c", "#ffffff"], 4: ["#dc2626", "#ffffff"], 5: ["#7e22ce", "#ffffff"] };
-  const nomeNivel = (n) => (P.niveis && P.niveis[n] && P.niveis[n].nome) || `Nível ${n}`;
   function reguaNiveis(d) {
-    return el("div", { class: "regua-niveis", role: "img", "aria-label": `Escala do Calor Nível 1 a 5. Nível do dia: ${d.nivel}, ${nomeNivel(d.nivel)}.` },
+    return el("div", { class: "regua-niveis", role: "img", "aria-label": `Escala do Calor Nível 1 a 5. Nível do dia: ${d.nivel}.` },
       el("div", { class: "rn-barra" }, ...[1, 2, 3, 4, 5].map((n) => {
         const [bg, fg] = COR_REGUA_NIVEL[n];
         return el("span", { class: n === d.nivel ? "atual" : null, style: `background:${bg};color:${fg}${n === d.nivel ? `;outline-color:${d.cor_fg}` : ""}` }, String(n));
-      })),
-      el("div", { class: "rn-nomes", "aria-hidden": "true" }, ...[1, 2, 3, 4, 5].map((n) => el("span", { class: n === d.nivel ? "atual" : null }, nomeNivel(n)))));
+      })));
   }
 
   // ------------------------------------------------------------------ dia escolhido: alerta, sensação e tempo
