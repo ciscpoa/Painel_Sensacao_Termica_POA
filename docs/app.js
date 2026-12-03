@@ -174,7 +174,19 @@
 
   // ------------------------------------------------------------------ cabeçalho e aviso
   const gerado = P.gerado_em;
-  $("atualizado").textContent = `Atualizado às ${gerado.slice(11, 16)} de ${ddmm(gerado)}`;
+  // A previsão é refeita a cada 3 horas e as estações a cada 10 minutos: o cabeçalho mostra as duas horas.
+  function atualizarCabecalho(estacoesEm) {
+    const prev = `previsão às ${gerado.slice(11, 16)}`;
+    if (typeof estacoesEm !== "string" || estacoesEm.length < 16) {
+      $("atualizado").textContent = `Atualizado às ${gerado.slice(11, 16)} de ${ddmm(gerado)}`;
+      return;
+    }
+    const est = `Estações às ${estacoesEm.slice(11, 16)}`;
+    $("atualizado").textContent = ddmm(estacoesEm) === ddmm(gerado)
+      ? `${est} · ${prev} de ${ddmm(gerado)}`
+      : `${est} de ${ddmm(estacoesEm)} · ${prev} de ${ddmm(gerado)}`;
+  }
+  atualizarCabecalho(null);
   const horasDesde = (AGORA.quando - dataDe(gerado)) / UMA_HORA;
   if (horasDesde > 12) {
     const aviso = $("aviso-dados");
@@ -219,7 +231,7 @@
 
   function criarImagemAlerta(d) {
     const canvas = document.createElement("canvas");
-    canvas.width = 1200; canvas.height = 630;
+    canvas.width = 1200; canvas.height = 746;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = d.cor_bg; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = d.cor_fg;
@@ -237,9 +249,26 @@
     caixa(ctx, (1200 - larguraNivel) / 2, 60, larguraNivel, 108, 54);
     ctx.fillStyle = d.cor_bg; ctx.textAlign = "center"; ctx.fillText(nivel, 600, 138);
 
-    // Motivo centralizado e em negrito, imediatamente abaixo do selo.
+    // Régua com os 5 níveis logo abaixo do selo; o nível do dia fica maior e contornado.
+    const RX = 300, RW = 600, VAO = 6, SEG = (RW - VAO * 4) / 5, RY = 202, RH = 30;
+    for (let n = 1; n <= 5; n++) {
+      const [bg, fg] = COR_REGUA_NIVEL[n], x = RX + (n - 1) * (SEG + VAO), ehDia = n === d.nivel;
+      const yy = ehDia ? RY - 6 : RY, hh = ehDia ? RH + 12 : RH;
+      ctx.fillStyle = bg; caixa(ctx, x, yy, SEG, hh, 8);
+      if (ehDia) {
+        ctx.lineWidth = 4; ctx.strokeStyle = d.cor_fg; ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x - 5, yy - 5, SEG + 10, hh + 10, 12); else ctx.rect(x - 5, yy - 5, SEG + 10, hh + 10);
+        ctx.stroke();
+      }
+      ctx.textAlign = "center"; ctx.fillStyle = fg; ctx.font = `800 ${ehDia ? 26 : 20}px "Public Sans", sans-serif`;
+      ctx.fillText(String(n), x + SEG / 2, yy + hh / 2 + (ehDia ? 9 : 7));
+      ctx.fillStyle = d.cor_fg; ctx.font = `${ehDia ? 800 : 500} 17px "Public Sans", sans-serif`;
+      ctx.fillText(nomeNivel(n), x + SEG / 2, RY + RH + 34);
+    }
+
+    // Motivo centralizado e em negrito, abaixo da régua.
     ctx.fillStyle = d.cor_fg; ctx.font = '700 29px "Public Sans", sans-serif';
-    let y = desenharTexto(ctx, d.motivo, 60, 198, 1080, 34, 2, true);
+    let y = desenharTexto(ctx, d.motivo, 60, 314, 1080, 34, 2, true);
     ctx.textAlign = "left";
 
     const atual = sensacaoAgora(d), temUV = d.uv && apresentarUV(d.uv.max) != null;
@@ -255,7 +284,7 @@
     ];
 
     // Um único quadro branco, quatro linhas e um círculo preenchido por linha.
-    const compacto = y > 240, quadroTopo = y + 8, alturaQuadro = 180;
+    const compacto = y > 356, quadroTopo = y + 8, alturaQuadro = 180;
     ctx.fillStyle = "rgba(255,255,255,.45)"; caixa(ctx, 50, quadroTopo, 1100, alturaQuadro, 16);
     ctx.fillStyle = d.cor_fg; ctx.font = `650 ${compacto ? 23 : 25}px "Public Sans", sans-serif`;
     linhasInfo.forEach((texto, i) => {
@@ -273,7 +302,7 @@
       y = desenharTexto(ctx, `• ${texto}`, 60, y, 1080, compacto ? 22 : 29, 2) + (compacto ? 4 : 7);
     });
     ctx.fillStyle = d.cor_fg; ctx.font = '500 19px "Public Sans", sans-serif';
-    ctx.textAlign = "right"; ctx.fillText("ciscpoa.github.io/Painel_Sensacao_Termica_POA/", 1140, 606);
+    ctx.textAlign = "right"; ctx.fillText("ciscpoa.github.io/Painel_Sensacao_Termica_POA/", 1140, canvas.height - 24);
     return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   }
 
@@ -311,13 +340,27 @@
     }
   }
 
+  // ------------------------------------------------------------------ régua dos 5 níveis do protocolo
+  // Mesmas cores da mensagem interna (calor/mensagem.py); o nível do dia fica maior e contornado.
+  const COR_REGUA_NIVEL = { 1: ["#16a34a", "#ffffff"], 2: ["#eab308", "#422006"], 3: ["#ea580c", "#ffffff"], 4: ["#dc2626", "#ffffff"], 5: ["#7e22ce", "#ffffff"] };
+  const nomeNivel = (n) => (P.niveis && P.niveis[n] && P.niveis[n].nome) || `Nível ${n}`;
+  function reguaNiveis(d) {
+    return el("div", { class: "regua-niveis", role: "img", "aria-label": `Escala do Calor Nível 1 a 5. Nível do dia: ${d.nivel}, ${nomeNivel(d.nivel)}.` },
+      el("div", { class: "rn-barra" }, ...[1, 2, 3, 4, 5].map((n) => {
+        const [bg, fg] = COR_REGUA_NIVEL[n];
+        return el("span", { class: n === d.nivel ? "atual" : null, style: `background:${bg};color:${fg}${n === d.nivel ? `;outline-color:${d.cor_fg}` : ""}` }, String(n));
+      })),
+      el("div", { class: "rn-nomes", "aria-hidden": "true" }, ...[1, 2, 3, 4, 5].map((n) => el("span", { class: n === d.nivel ? "atual" : null }, nomeNivel(n)))));
+  }
+
   // ------------------------------------------------------------------ dia escolhido: alerta, sensação e tempo
   function renderAlerta() {
     const d = DIAS[selecionado], a = $("alerta");
     a.style.background = d.cor_bg; a.style.color = d.cor_fg;
     trocar(a,
       el("div", { class: "nivel-nome" },
-        el("div", { class: "nivel" }, el("span", { class: "num", style: `background:${d.cor_fg};color:${d.cor_bg}` }, `Calor Nível ${d.nivel}`))),
+        el("div", { class: "nivel" }, el("span", { class: "num", style: `background:${d.cor_fg};color:${d.cor_bg}` }, `Calor Nível ${d.nivel}`)),
+        reguaNiveis(d)),
       el("p", { class: "motivo" }, d.motivo),
       d.janela_ini != null ? el("div", { class: "janela" }, `Horário mais crítico: ${d.janela_ini}h às ${d.janela_fim}h`) : null,
       el("h3", {}, d.nivel > 1 ? "O que fazer" : "Recomendações"),
@@ -365,6 +408,22 @@
   // A rota nova da Helper (02/12/2026) não publica umidade; ela é estimada pelo ECMWF IFS.
   const urEstimada = (p) => Boolean(p && p.ur_fonte && !String(p.ur_fonte).startsWith("Helper"));
   const listaPeriodos = (grupos) => el("ul", { class: "lista-periodos" }, ...grupos.map((g) => el("li", {}, textoPeriodo(g))));
+
+  // Radiação solar da estação: o cálculo usa a da Helper quando ela é medida; senão, a do satélite GOES-19.
+  function notaRadiacao(p) {
+    const helper = Number(p.ghi_helper_wm2), usada = Number(p.ghi_wm2);
+    if (p.ghi_wm2 == null || !Number.isFinite(usada)) return null;
+    if (usada <= 0 && !(helper > 0)) return null;  // noite
+    const satelite = String(p.fonte_radiacao || "").includes("GOES");
+    if (satelite && p.ghi_helper_wm2 != null && Number.isFinite(helper)) {
+      const motivo = p.radiacao_helper_derivada_uv === true ? ", porque o valor da estação acompanha o índice UV e fica abaixo do real" : "";
+      return el("p", { class: "nota-radiacao" },
+        `Radiação solar informada pela estação: ${f0(helper)} W/m². O cálculo usa a do satélite GOES-19 (${f0(usada)} W/m²)${motivo}.`);
+    }
+    return el("p", { class: "nota-radiacao" }, satelite
+      ? `Radiação solar do satélite GOES-19: ${f0(usada)} W/m².`
+      : `Radiação solar medida na estação: ${f0(usada)} W/m².`);
+  }
 
   function renderSensacao() {
   const d = DIAS[selecionado], est = estacaoSelecionada;
@@ -426,13 +485,15 @@
           : `${f1(rajadaKmh)} km/h`)
       ),
     ) : (ehAtual ? el("p", { class: "maximo" }, `Máxima prevista hoje: ${grau(d.sensacao.max)} às ${d.sensacao.h_max}`) : null),
+    modoEst ? notaRadiacao(est) : null,
     valor != null ? regua(valor, modoEst || ehAtual) : null,
-    el("div", { class: "rotulo-grupo" }, "Horas e períodos por faixa de estresse térmico"),
-    el("div", { class: "horas", "aria-label": "Horas e períodos em cada faixa de estresse térmico" }, ...grupos.map(({ f, periodos }) => {
+    el("div", { class: "rotulo-grupo" }, "Quantas horas do dia ficam em cada faixa de estresse térmico"),
+    el("div", { class: "horas", "aria-label": "Quantidade de horas do dia em cada faixa de estresse térmico" }, ...grupos.map(({ f, periodos }) => {
       const total = periodos.reduce((n, g) => n + g.fim - g.inicio + 1, 0), periodo = textoPeriodos(periodos);
       const rotulo = f.nome === "Sem estresse térmico" ? "Sem estresse térmico" : `Estresse térmico ${f.rotulo.replace(/^estresse\s+/, "")}`;
-      return el("div", { class: "faixa-horas", style: `background:${f.cor};color:${textoFaixa(f)}`, title: `${total} h · ${f.rotulo} · ${periodo}` },
-        el("div", { class: "resumo-faixa" }, el("b", {}, `${total} h`), el("span", { class: "texto-resumo" }, " do dia")),
+      const horas = `${total} ${total === 1 ? "hora" : "horas"}`;
+      return el("div", { class: "faixa-horas", style: `background:${f.cor};color:${textoFaixa(f)}`, title: `${horas} no dia · ${f.rotulo} · ${periodo}` },
+        el("div", { class: "resumo-faixa" }, el("b", {}, horas), el("span", { class: "texto-resumo" }, " no dia")),
         listaPeriodos(periodos),
         el("span", { class: "rotulo-estresse" }, rotulo));
     })),
@@ -1464,19 +1525,37 @@
         titulo.style.display = "block";
         titulo.style.marginBottom = "6px";
         caixa.append(titulo);
+        // Mesmos símbolos dos marcadores no mapa: círculo para "sem risco" e triângulo para os avisos,
+        // para não confundir com os círculos das estações.
         const itens = [
-          ["#22c55e", "Normal · sem risco"],
-          ["#facc15", "Amarelo · aviso de atenção"],
-          ["#f97316", "Laranja · risco alto"],
-          ["#e11d48", "Vermelho · risco muito alto"],
-          ["#a855f7", "Roxo · risco extremo"],
-          ["#64748b", "Cinza · consulta não validada"],
+          ["#22c55e", "Normal · sem risco", "circulo"],
+          ["#facc15", "Amarelo · aviso de atenção", "triangulo"],
+          ["#f97316", "Laranja · risco alto", "triangulo"],
+          ["#e11d48", "Vermelho · risco muito alto", "triangulo"],
+          ["#a855f7", "Roxo · risco extremo", "triangulo"],
+          ["#64748b", "Cinza · consulta não validada", "triangulo"],
         ];
-        itens.forEach(([cor, rotulo]) => {
+        const SVG = "http://www.w3.org/2000/svg";
+        itens.forEach(([cor, rotulo, formato]) => {
           const linha = document.createElement("div");
           linha.style.cssText = "display:flex;align-items:center;gap:7px;margin-top:3px";
-          const amostra = document.createElement("span");
-          amostra.style.cssText = `display:inline-block;flex:0 0 11px;width:11px;height:11px;border-radius:2px;background:${cor};border:1px solid rgba(255,255,255,.8)`;
+          const amostra = document.createElementNS(SVG, "svg");
+          amostra.setAttribute("viewBox", "0 0 14 14");
+          amostra.setAttribute("width", "14");
+          amostra.setAttribute("height", "14");
+          amostra.setAttribute("aria-hidden", "true");
+          amostra.style.flex = "0 0 14px";
+          const forma = document.createElementNS(SVG, formato === "circulo" ? "circle" : "polygon");
+          if (formato === "circulo") {
+            forma.setAttribute("cx", "7"); forma.setAttribute("cy", "7"); forma.setAttribute("r", "5.6");
+          } else {
+            forma.setAttribute("points", "7,1.4 12.9,12.4 1.1,12.4");
+          }
+          forma.setAttribute("fill", cor);
+          forma.setAttribute("stroke", "#ffffff");
+          forma.setAttribute("stroke-width", "1.2");
+          forma.setAttribute("stroke-linejoin", "round");
+          amostra.append(forma);
           const texto = document.createElement("span");
           texto.textContent = rotulo;
           linha.append(amostra, texto);
@@ -1889,6 +1968,7 @@
       avisosDefesaCivil = payload.alertas_defesa_civil || null;
       alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
       dadosEstacoesCarregados = true;
+      atualizarCabecalho(payload.atualizado_em);
 
       if (mapaCarregado) instalarCamadasUTCI();
       atualizarSelecao();
@@ -1913,7 +1993,7 @@
       atualizarIndicador(
         jaTemDados
           ? "Não foi possível atualizar agora. Exibindo a última leitura disponível."
-          : "Não foi possível carregar as estações. Nova tentativa em 15 minutos.",
+          : "Não foi possível carregar as estações. Nova tentativa em 10 minutos.",
         true
       );
     } finally {
@@ -1932,9 +2012,9 @@
   });
 
 
-  // Primeira leitura ao abrir a página e novas leituras a cada 15 minutos.
+  // Primeira leitura ao abrir a página e novas leituras a cada 10 minutos (ritmo das estações).
   atualizarDadosEstacoes();
-  window.setInterval(atualizarDadosEstacoes, 15 * 60 * 1000);
+  window.setInterval(atualizarDadosEstacoes, 10 * 60 * 1000);
 }
   renderNiveis(); renderTecnico(); renderTudo(); iniciarMapa();
 })();
