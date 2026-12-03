@@ -97,7 +97,7 @@ Depois, abra `docs/index.html` no navegador.
 | `calor/mensagem.py` + `gerar_mensagem.py` | Mensagem interna "Calor e trabalho na rua" (hoje + 2 dias) em PDF, fora do site |
 | `docs/` | Página do painel (HTML + D3, sem servidor) |
 | `.github/workflows/atualizar_painel.yml` | Previsão a cada 3 horas; estações a cada 10 minutos (disparo externo) |
-| `.github/workflows/mensagem_interna.yml` | Gera sob demanda o PDF interno da mensagem, protegido por senha |
+| `.github/workflows/mensagem_interna.yml` | Gera sob demanda o PDF interno da mensagem |
 
 ## Mensagem interna "Calor e trabalho na rua" (hoje + 2 dias)
 
@@ -110,10 +110,10 @@ cada 15 a 20 minutos segue o NIOSH. Os textos ficam em `ORIENTACOES_NIVEL` e `SI
 `calor/mensagem.py`.
 
 **Pelo GitHub.** Em Actions, escolha "Mensagem interna de calor (PDF)" e clique em Run workflow.
-O PDF sai como artefato `mensagem-calor-pdf` da execução (fica 7 dias) e abre com a senha do secret
-`SENHA_PDF_MENSAGEM`, que precisa ser cadastrado uma vez em Settings > Secrets and variables >
-Actions. Sem o secret o workflow não gera o PDF, porque em repositório público qualquer conta do
-GitHub consegue baixar os artefatos.
+O PDF sai como artefato `mensagem-calor-pdf` no fim da página da execução e fica disponível por
+1 dia. Em repositório público, qualquer conta do GitHub logada consegue baixar artefatos enquanto
+eles existem, por isso o prazo é curto. Se um dia quiserem senha, o `gerar_mensagem.py` aceita
+`--senha-env NOME_DA_VARIAVEL` (AES-256).
 
 **No computador.** Os arquivos vão para `saida/mensagem/`, pasta ignorada pelo git.
 
