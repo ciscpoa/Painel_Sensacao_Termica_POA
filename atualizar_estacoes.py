@@ -103,7 +103,8 @@ def main() -> None:
                     f"erro={props.get('detalhe_erro')}; "
                     f"temperatura={props.get('ta_c')}; umidade={props.get('ur_pct')}; "
                     f"vento={props.get('vento_ms')}; "
-                    f"idade_GOES_min={props.get('rad_age_minutes')}"
+                    f"radiação={props.get('fonte_radiacao')}; "
+                    f"idade_radiação_min={props.get('rad_age_minutes')}"
                 )
         raise RuntimeError(
             f"Somente {len(validas)} estações possuem UTCI válido; mínimo: {MIN_ESTACOES_VALIDAS}."
@@ -127,23 +128,32 @@ def main() -> None:
     dados = {
         "atualizado_em": agora.isoformat(timespec="seconds"),
         "atualizado_em_utc": agora.astimezone(ZoneInfo("UTC")).isoformat(timespec="seconds"),
-        "frequencia_programada_minutos": 15,
-        "modelo_radiacao": estacoes.MODELO_RADIACAO,
+        "frequencia_programada_minutos": 10,
+        "modelo_radiacao": (
+            estacoes.MODELO_RADIACAO_ESTACAO
+            if any(
+                (f.get("properties") or {}).get("fonte_radiacao") == estacoes.MODELO_RADIACAO_ESTACAO
+                for f in features
+            )
+            else estacoes.MODELO_RADIACAO
+        ),
         "fonte_cobertura_nuvens_tmrt": estacoes.MODELO_COBERTURA_NUVENS,
         "resolucao_radiacao": (
             f"GOES-19 nativo a cada {estacoes.RESOLUCAO_RADIACAO_MIN} min; "
             "componentes instantâneas (W/m²); atraso operacional típico ~20 min"
         ),
         "metodo_tmrt": "ERA5-HEAT adaptado: Jendritzky + Hardy + Idso/Unsworth-Monteith",
-        "fonte_estacoes": estacoes.URL_API_HELPER,
+        "fonte_estacoes": estacoes.URL_API_HELPER_PUBLICA,
         "fonte_umidade": (
             "Sensor da estação quando publicado; senão, "
             + estacoes.MODELO_UMIDADE
             + " (Magnus, Alduchov e Eskridge 1996)"
         ),
         "nota_particao_radiacao": (
-            "GHI observado por GOES-19; DNI, DHI e direta horizontal derivados "
-            "pelo particionamento Razo, Müller e Witwer da Satellite Radiation API"
+            "GHI da estação Helper quando medida; senão GHI do GOES-19. DNI, DHI e "
+            "direta horizontal pelo particionamento de Razo, Müller e Witwer, o mesmo "
+            "do Open-Meteo. Em 03/12/2026 o solar_radiation da Helper era uv_index × 24,2 "
+            "e foi recusado."
         ),
         "estacoes": estacoes_fc,
         "territorios": territorios_fc,
