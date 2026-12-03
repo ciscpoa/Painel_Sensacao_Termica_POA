@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Mensagem de calor para as equipes de saúde que trabalham na rua (hoje + 2 dias).
+"""Mensagem interna de calor para as equipes de saúde que trabalham na rua (hoje + 2 dias).
+
+É um envio interno: a mensagem não é publicada no site. gerar_mensagem.py grava o PDF (A4,
+com senha opcional) e o texto do WhatsApp em saida/mensagem/, pasta fora do git.
 
 Lê o arquivo docs/dados/previsao.json gerado por gerar_painel.py e monta uma tabela com:
   - o nível de calor do protocolo (Calor Nível 1 a 5) de cada dia;
@@ -34,6 +37,9 @@ DIAS_CURTOS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 # Nome curto de cada nível, para caber na tabela do WhatsApp (largura fixa).
 NOME_CURTO_NIVEL = {1: "Normal", 2: "Atenção", 3: "Alerta", 4: "Perigo", 5: "Emerg."}
 EMOJI_NIVEL = {1: "🟢", 2: "🟡", 3: "🟠", 4: "🔴", 5: "🟣"}
+
+# Cor forte de cada nível (barra lateral das orientações no PDF).
+COR_NIVEL = {1: "#16a34a", 2: "#ca8a04", 3: "#ea580c", 4: "#dc2626", 5: "#7e22ce"}
 
 # Faixas de estresse da UTCI usadas no painel (docs/app.js, FAIXAS) e na NT 01/26.
 # (chave, de, até, nome, cor de fundo, cor do texto, emoji)
@@ -660,20 +666,198 @@ def gerar_imagem(resumo: dict, destino: Path, largura: int = 1080) -> Path:
     return destino
 
 
-def gravar_tudo(resumo: dict, pasta: Path, imagem: bool = True) -> dict[str, Path]:
-    """Grava whatsapp.txt, mensagem.md, mensagem.json, index.html e (opcional) mensagem.png."""
+# --------------------------------------------------------------------------------------
+# PDF de uso interno (A4), com senha opcional (AES-256)
+# --------------------------------------------------------------------------------------
+
+def _fontes_pdf() -> tuple[str, str]:
+    """Registra a DejaVu (acentos e símbolos) se existir; senão usa a Helvetica."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    trios = [
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf"),
+        ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/ariali.ttf"),
+        ("/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+         "/System/Library/Fonts/Supplemental/Arial Italic.ttf"),
+    ]
+    for normal, negrito, italico in trios:
+        if Path(normal).exists() and Path(negrito).exists():
+            if "CISC" not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(TTFont("CISC", normal))
+                pdfmetrics.registerFont(TTFont("CISC-Negrito", negrito))
+                pdfmetrics.registerFont(TTFont("CISC-Italico", italico if Path(italico).exists() else normal))
+                pdfmetrics.registerFontFamily("CISC", normal="CISC", bold="CISC-Negrito",
+                                              italic="CISC-Italico", boldItalic="CISC-Negrito")
+            return "CISC", "CISC-Negrito"
+    return "Helvetica", "Helvetica-Bold"
+
+
+def gerar_pdf(resumo: dict, destino: Path, senha: str | None = None) -> Path:
+    """Gera o PDF interno: tabela dos três dias, orientações por nível e sinais de alerta.
+
+    Com senha, o arquivo sai criptografado (AES-256, exige o pacote pyaes) e só abre com ela.
+    """
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_LEFT
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    normal, negrito = _fontes_pdf()
+    e = html.escape
+    escuro, cinza = colors.HexColor("#0f3b4c"), colors.HexColor("#4b5563")
+
+    def estilo(nome, **kw):
+        base = dict(fontName=normal, fontSize=10, leading=13.5, textColor=colors.HexColor("#111827"), alignment=TA_LEFT)
+        base.update(kw)
+        return ParagraphStyle(nome, **base)
+
+    st = {
+        "selo": estilo("selo", fontName=negrito, fontSize=8, textColor=colors.HexColor("#b91c1c")),
+        "titulo": estilo("titulo", fontName=negrito, fontSize=18, leading=22, textColor=escuro),
+        "sub": estilo("sub", fontSize=9.5, textColor=cinza),
+        "cab": estilo("cab", fontName=negrito, fontSize=9, leading=11, textColor=colors.white),
+        "cel": estilo("cel", fontSize=9.5, leading=12.5),
+        "celb": estilo("celb", fontName=negrito, fontSize=10.5, leading=13),
+        "pequeno": estilo("pequeno", fontSize=8.5, leading=11, textColor=cinza),
+        "secao": estilo("secao", fontName=negrito, fontSize=12.5, leading=16, textColor=escuro, spaceBefore=6),
+        "grupo": estilo("grupo", fontName=negrito, fontSize=10.5, leading=13.5),
+        "acao": estilo("acao", fontSize=9.5, leading=12.5, textColor=cinza),
+        "item": estilo("item", fontSize=10, leading=13.5, leftIndent=10, bulletIndent=0),
+        "alerta_t": estilo("alerta_t", fontName=negrito, fontSize=10.5, textColor=colors.HexColor("#b91c1c")),
+    }
+
+    dias = resumo["dias"]
+    historia = [
+        Paragraph("USO INTERNO · NÃO DIVULGAR", st["selo"]),
+        Spacer(1, 2 * mm),
+        Paragraph("Calor e trabalho na rua · Porto Alegre", st["titulo"]),
+        Spacer(1, 1.5 * mm),
+        Paragraph(
+            f"Sensação térmica (UTCI) prevista de {e(dias[0]['data_br'])} a {e(dias[-1]['data_br'])}. "
+            f"Previsão de {e(_hora_gerado(resumo))}.", st["sub"]),
+        Spacer(1, 5 * mm),
+    ]
+
+    linhas = [[Paragraph(t, st["cab"]) for t in
+               ("Dia", "Nível de calor", "Sensação mín.", "Sensação máx.", "Horas de estresse por calor")]]
+    estilos_tabela = [
+        ("BACKGROUND", (0, 0), (-1, 0), escuro),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.5, colors.HexColor("#e5e7eb")),
+        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+    ]
+    for i, d in enumerate(dias, start=1):
+        faixas = "<br/>".join(
+            f'<font color="{f["cor"]}">●</font> {e(f["nome"].replace("Estresse ", ""))}: {e(f["texto"])}'
+            for f in d["faixas"]) or '<font color="#4b5563">Nenhuma hora</font>'
+        linhas.append([
+            Paragraph(f"<b>{e(d['rotulo'])}</b><br/>{e(d['dia_curto'])} {e(d['ddmm'])}", st["cel"]),
+            Paragraph(f'<font color="{d["nivel_cor_fg"]}"><b>Nível {d["nivel"]}</b><br/>{e(d["nivel_nome"])}</font>', st["cel"]),
+            Paragraph(f"<b>{_grau(d['sensacao_min'])}C</b><br/>às {e(_hora(d['h_min']))}", st["cel"]),
+            Paragraph(f"<b>{_grau(d['sensacao_max'])}C</b><br/>às {e(_hora(d['h_max']))}", st["cel"]),
+            Paragraph(f"<b>{d['horas_calor']} h</b><br/>{faixas}", st["cel"]),
+        ])
+        estilos_tabela.append(("BACKGROUND", (1, i), (1, i), colors.HexColor(d["nivel_cor_bg"])))
+    tabela = Table(linhas, colWidths=[27 * mm, 34 * mm, 26 * mm, 26 * mm, 67 * mm], repeatRows=1)
+    tabela.setStyle(TableStyle(estilos_tabela))
+    historia += [
+        tabela,
+        Spacer(1, 2 * mm),
+        Paragraph("Horas de estresse por calor: horas do dia com sensação térmica de 28 °C ou mais, "
+                  "por faixa da UTCI (moderado, forte, muito forte, extremo).", st["pequeno"]),
+        Spacer(1, 5 * mm),
+        Paragraph("Orientações para as equipes de campo", st["secao"]),
+        Spacer(1, 1 * mm),
+    ]
+
+    for g in resumo["orientacoes"]:
+        conteudo = [Paragraph(f"{e(g['nome'])} · {e(_juntar(g['rotulos']))}", st["grupo"]),
+                    Paragraph(f"<i>{e(g['acao'])}</i>", st["acao"])]
+        if g["horarios"]:
+            conteudo.append(Paragraph(
+                "Horário crítico: <b>" + e("; ".join(f"{h['rotulo']} {h['texto']}" for h in g["horarios"])) + "</b>",
+                st["acao"]))
+        conteudo += [Paragraph(e(o), st["item"], bulletText="•") for o in g["orientacoes"]]
+        caixa = Table([[conteudo]], colWidths=[180 * mm])
+        caixa.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f9fafb")),
+            ("LINEBEFORE", (0, 0), (0, -1), 4, colors.HexColor(COR_NIVEL.get(g["nivel"], "#4b5563"))),
+            ("LEFTPADDING", (0, 0), (-1, -1), 10), ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ]))
+        historia += [KeepTogether(caixa), Spacer(1, 3 * mm)]
+
+    alerta = Table([[[Paragraph("Sinais de alerta no calor", st["alerta_t"]),
+                      Paragraph(e(resumo["sinais_alerta"]), st["cel"])]]], colWidths=[180 * mm])
+    alerta.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fef2f2")),
+        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#fecaca")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10), ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    historia += [Spacer(1, 2 * mm), KeepTogether(alerta), Spacer(1, 4 * mm),
+                 Paragraph(f"Orientações conforme o nível do {e(resumo['fonte_orientacoes'])}. "
+                           f"Previsão {e(resumo['fonte_previsao'])}, a mesma do painel "
+                           f"{e(resumo['url_painel'])}.", st["pequeno"])]
+
+    from zoneinfo import ZoneInfo
+    gerado = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y %H:%M")
+
+    def rodape(canvas, doc):
+        canvas.saveState()
+        canvas.setFont(normal, 7.5)
+        canvas.setFillColor(cinza)
+        canvas.drawString(15 * mm, 10 * mm, f"CISC Porto Alegre · Documento de uso interno · gerado em {gerado}")
+        canvas.drawRightString(A4[0] - 15 * mm, 10 * mm, f"Página {doc.page}")
+        canvas.restoreState()
+
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    opcoes = {}
+    if senha:
+        from reportlab.lib.pdfencrypt import StandardEncryption
+        opcoes["encrypt"] = StandardEncryption(senha, canModify=0, strength=256)
+    doc = SimpleDocTemplate(str(destino), pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm,
+                            topMargin=14 * mm, bottomMargin=16 * mm,
+                            title="Calor e trabalho na rua · Porto Alegre", author="CISC Porto Alegre",
+                            subject="Mensagem interna de calor para as equipes de campo", **opcoes)
+    doc.build(historia, onFirstPage=rodape, onLaterPages=rodape)
+    return destino
+
+
+FORMATOS = ("pdf", "whatsapp", "png", "html", "markdown", "json")
+
+
+def gravar_tudo(resumo: dict, pasta: Path, imagem: bool = True, formatos: tuple[str, ...] | None = None,
+                senha: str | None = None) -> dict[str, Path]:
+    """Grava os formatos pedidos. Padrão: todos (o PDF com a data no nome do arquivo)."""
+    formatos = tuple(formatos or FORMATOS)
+    if not imagem:
+        formatos = tuple(f for f in formatos if f != "png")
+    desconhecidos = set(formatos) - set(FORMATOS)
+    if desconhecidos:
+        raise ValueError(f"Formatos desconhecidos: {sorted(desconhecidos)}")
     pasta.mkdir(parents=True, exist_ok=True)
     zap = texto_whatsapp(resumo)
-    arquivos = {
-        "whatsapp": pasta / "whatsapp.txt",
-        "markdown": pasta / "mensagem.md",
-        "json": pasta / "mensagem.json",
-        "html": pasta / "index.html",
-    }
-    arquivos["whatsapp"].write_text(zap, encoding="utf-8")
-    arquivos["markdown"].write_text(texto_markdown(resumo), encoding="utf-8")
-    arquivos["json"].write_text(json.dumps(resumo, ensure_ascii=False, indent=1), encoding="utf-8")
-    arquivos["html"].write_text(pagina_html(resumo, zap), encoding="utf-8")
-    if imagem:
+    arquivos: dict[str, Path] = {}
+    if "pdf" in formatos:
+        arquivos["pdf"] = gerar_pdf(resumo, pasta / f"mensagem_calor_{resumo['hoje']}.pdf", senha=senha)
+    if "whatsapp" in formatos:
+        arquivos["whatsapp"] = pasta / "whatsapp.txt"
+        arquivos["whatsapp"].write_text(zap, encoding="utf-8")
+    if "markdown" in formatos:
+        arquivos["markdown"] = pasta / "mensagem.md"
+        arquivos["markdown"].write_text(texto_markdown(resumo), encoding="utf-8")
+    if "json" in formatos:
+        arquivos["json"] = pasta / "mensagem.json"
+        arquivos["json"].write_text(json.dumps(resumo, ensure_ascii=False, indent=1), encoding="utf-8")
+    if "html" in formatos:
+        arquivos["html"] = pasta / "index.html"
+        arquivos["html"].write_text(pagina_html(resumo, zap), encoding="utf-8")
+    if "png" in formatos:
         arquivos["png"] = gerar_imagem(resumo, pasta / "mensagem.png")
     return arquivos
