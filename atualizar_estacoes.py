@@ -129,18 +129,14 @@ def main() -> None:
         "atualizado_em": agora.isoformat(timespec="seconds"),
         "atualizado_em_utc": agora.astimezone(ZoneInfo("UTC")).isoformat(timespec="seconds"),
         "frequencia_programada_minutos": 10,
-        "modelo_radiacao": (
-            estacoes.MODELO_RADIACAO_ESTACAO
-            if any(
-                (f.get("properties") or {}).get("fonte_radiacao") == estacoes.MODELO_RADIACAO_ESTACAO
-                for f in features
-            )
-            else estacoes.MODELO_RADIACAO
-        ),
+        # A versão GFS usa exclusivamente esta fonte para GHI/DHI da Tmrt.
+        # Não há mais seleção entre radiação Helper e GOES-19.
+        "modelo_radiacao": estacoes.MODELO_RADIACAO,
         "fonte_cobertura_nuvens_tmrt": estacoes.MODELO_COBERTURA_NUVENS,
         "resolucao_radiacao": (
-            f"GOES-19 nativo a cada {estacoes.RESOLUCAO_RADIACAO_MIN} min; "
-            "componentes instantâneas (W/m²); atraso operacional típico ~20 min"
+            f"GFS global: dados instantâneos horários (intervalo de "
+            f"{estacoes.RESOLUCAO_RADIACAO_MIN} min), interpolados linearmente "
+            "para o horário real de cada observação Helper; componentes em W/m²"
         ),
         "metodo_tmrt": "ERA5-HEAT adaptado: Jendritzky + Hardy + Idso/Unsworth-Monteith",
         "fonte_estacoes": estacoes.URL_API_HELPER_PUBLICA,
@@ -150,10 +146,14 @@ def main() -> None:
             + " (Magnus, Alduchov e Eskridge 1996)"
         ),
         "nota_particao_radiacao": (
-            "GHI da estação Helper quando medida; senão GHI do GOES-19. DNI, DHI e "
-            "direta horizontal pelo particionamento de Razo, Müller e Witwer, o mesmo "
-            "do Open-Meteo. Em 03/12/2026 o solar_radiation da Helper era uv_index × 24,2 "
-            "e foi recusado."
+            "A GHI e a DHI usadas na Tmrt vêm do NOAA GFS global via Open-Meteo. "
+            "A radiação direta horizontal é obtida por GHI - DHI; a DNI é derivada "
+            "pela geometria solar, com limite de zênite de 87°. Os valores "
+            "solar_radiation da Helper são mantidos somente para auditoria: em "
+            "03/12/2026 foi observada a relação UV × 24,2 nas dez estações, com "
+            "o mesmo sensor_id e horário, portanto esse campo não é usado como GHI. "
+            "GHI, DHI, cobertura de nuvens e, quando necessário, ponto de orvalho "
+            "são interpolados para o horário real da observação Helper."
         ),
         "estacoes": estacoes_fc,
         "territorios": territorios_fc,
