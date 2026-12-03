@@ -1,12 +1,12 @@
 ## Calor e trabalho na rua · Porto Alegre
 
-Sensação térmica (UTCI) prevista. Previsão de 02/12/2026 às 23:03.
+Sensação térmica (UTCI) prevista. Previsão de 03/12/2026 às 10:15.
 
 | Dia | Nível de calor | Sensação mín. | Sensação máx. | Horas de estresse por calor | Períodos por faixa |
 |---|---|---:|---:|---:|---|
-| Hoje, 03/12 | Nível 1 · Normalidade | 10°C às 05h | 26°C às 15h | 0 h | Nenhum |
-| Amanhã, 04/12 | Nível 1 · Normalidade | 13°C às 21h | 31°C às 10h | 8 h | Estresse moderado: 09h às 16h (8 h) |
-| Sábado, 05/12 | Nível 2 · Atenção | 14°C às 00h | 34°C às 15h | 10 h | Estresse moderado: 08h às 13h e 16h às 17h (8 h)<br>Estresse forte: 14h às 15h (2 h) |
+| Hoje, 03/12 | Nível 1 · Normalidade | 9°C às 05h | 25°C às 14h | 0 h | Nenhum |
+| Amanhã, 04/12 | Nível 1 · Normalidade | 12°C às 22h | 31°C às 10h | 8 h | Estresse moderado: 09h às 16h (8 h) |
+| Sábado, 05/12 | Nível 2 · Atenção | 13°C às 00h | 34°C às 15h | 10 h | Estresse moderado: 08h às 12h e 16h às 17h (7 h)<br>Estresse forte: 13h às 15h (3 h) |
 
 ### Orientações para as equipes de campo
 

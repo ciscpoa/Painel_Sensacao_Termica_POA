@@ -1,7 +1,7 @@
 {
  "titulo": "Calor e trabalho na rua",
  "local": "Porto Alegre (RS)",
- "gerado_em": "2026-12-02T23:03-03:00",
+ "gerado_em": "2026-12-03T10:15-03:00",
  "hoje": "2026-12-03",
  "fonte_previsao": "ECMWF/IFS e NOAA/GFS, via Open-Meteo",
  "fonte_orientacoes": "Protocolo de Calor de Porto Alegre (Temporada 2026/2027)",
@@ -22,10 +22,10 @@
    "nivel_emoji": "🟢",
    "motivo": "Sem calor intenso previsto.",
    "janela_critica": null,
-   "sensacao_min": 10,
+   "sensacao_min": 9,
    "h_min": "05:00",
-   "sensacao_max": 26,
-   "h_max": "15:00",
+   "sensacao_max": 25,
+   "h_max": "14:00",
    "horas_previstas": 24,
    "horas_calor": 0,
    "periodos_calor": [],
@@ -54,10 +54,10 @@
    "nivel_cor_bg": "#dcfce7",
    "nivel_cor_fg": "#15803d",
    "nivel_emoji": "🟢",
-   "motivo": "Calor durante o dia, mas a madrugada fresca (mínima de 15 °C) ajuda o corpo a se recuperar.",
+   "motivo": "Calor durante o dia, mas a madrugada fresca (mínima de 14 °C) ajuda o corpo a se recuperar.",
    "janela_critica": null,
-   "sensacao_min": 13,
-   "h_min": "21:00",
+   "sensacao_min": 12,
+   "h_min": "22:00",
    "sensacao_max": 31,
    "h_max": "10:00",
    "horas_previstas": 24,
@@ -97,7 +97,7 @@
    },
    "uv_max": 9,
    "uv_nome": "muito alto",
-   "h_uv_max": "12:00"
+   "h_uv_max": "13:00"
   },
   {
    "data": "2026-12-05",
@@ -111,9 +111,9 @@
    "nivel_cor_bg": "#fef9c3",
    "nivel_cor_fg": "#854d0e",
    "nivel_emoji": "🟡",
-   "motivo": "Preparação: o dia seguinte deve ter calor forte.",
+   "motivo": "Calor forte à tarde (3h com sensação ≥34 °C), mas a madrugada bem fria (mínima de 15 °C) permitiu excelente recuperação física.",
    "janela_critica": "08h às 18h",
-   "sensacao_min": 14,
+   "sensacao_min": 13,
    "h_min": "00:00",
    "sensacao_max": 34,
    "h_max": "15:00",
@@ -135,18 +135,18 @@
      "cor": "#facc15",
      "fg": "#111111",
      "emoji": "🟡",
-     "horas": 8,
+     "horas": 7,
      "periodos": [
       [
        8,
-       13
+       12
       ],
       [
        16,
        17
       ]
      ],
-     "texto": "08h às 13h e 16h às 17h"
+     "texto": "08h às 12h e 16h às 17h"
     },
     {
      "chave": "forte",
@@ -156,14 +156,14 @@
      "cor": "#ea580c",
      "fg": "#ffffff",
      "emoji": "🟠",
-     "horas": 2,
+     "horas": 3,
      "periodos": [
       [
-       14,
+       13,
        15
       ]
      ],
-     "texto": "14h às 15h"
+     "texto": "13h às 15h"
     }
    ],
    "faixa_max": {
