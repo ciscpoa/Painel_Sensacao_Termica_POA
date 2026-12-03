@@ -2,75 +2,18 @@
  "titulo": "Calor e trabalho na rua",
  "local": "Porto Alegre (RS)",
  "gerado_em": "2026-12-02T23:03-03:00",
- "hoje": "2026-12-02",
+ "hoje": "2026-12-03",
  "fonte_previsao": "ECMWF/IFS e NOAA/GFS, via Open-Meteo",
  "fonte_orientacoes": "Protocolo de Calor de Porto Alegre (Temporada 2026/2027)",
  "url_painel": "https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/",
  "url_mensagem": "https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/mensagem/",
  "dias": [
   {
-   "data": "2026-12-02",
-   "data_br": "02/12/2026",
-   "ddmm": "02/12",
-   "dia_curto": "Qua",
-   "rotulo": "Hoje",
-   "nivel": 2,
-   "nivel_nome": "Atenção",
-   "nivel_curto": "Atenção",
-   "nivel_cor_bg": "#fef9c3",
-   "nivel_cor_fg": "#854d0e",
-   "nivel_emoji": "🟡",
-   "motivo": "Recuperação: o dia anterior teve calor forte, e o corpo ainda precisa de cuidado.",
-   "janela_critica": "10h às 15h",
-   "sensacao_min": 13,
-   "h_min": "23:00",
-   "sensacao_max": 30,
-   "h_max": "11:00",
-   "horas_previstas": 24,
-   "horas_calor": 5,
-   "periodos_calor": [
-    [
-     10,
-     14
-    ]
-   ],
-   "texto_calor": "10h às 14h",
-   "faixas": [
-    {
-     "chave": "moderado",
-     "nome": "Estresse moderado",
-     "de": 28.0,
-     "ate": 34.0,
-     "cor": "#facc15",
-     "fg": "#111111",
-     "emoji": "🟡",
-     "horas": 5,
-     "periodos": [
-      [
-       10,
-       14
-      ]
-     ],
-     "texto": "10h às 14h"
-    }
-   ],
-   "faixa_max": {
-    "chave": "moderado",
-    "nome": "Estresse moderado",
-    "cor": "#facc15",
-    "fg": "#111111",
-    "emoji": "🟡"
-   },
-   "uv_max": 8,
-   "uv_nome": "muito alto",
-   "h_uv_max": "11:00"
-  },
-  {
    "data": "2026-12-03",
    "data_br": "03/12/2026",
    "ddmm": "03/12",
    "dia_curto": "Qui",
-   "rotulo": "Amanhã",
+   "rotulo": "Hoje",
    "nivel": 1,
    "nivel_nome": "Normalidade",
    "nivel_curto": "Normal",
@@ -104,7 +47,7 @@
    "data_br": "04/12/2026",
    "ddmm": "04/12",
    "dia_curto": "Sex",
-   "rotulo": "Sexta",
+   "rotulo": "Amanhã",
    "nivel": 1,
    "nivel_nome": "Normalidade",
    "nivel_curto": "Normal",
@@ -155,6 +98,84 @@
    "uv_max": 9,
    "uv_nome": "muito alto",
    "h_uv_max": "12:00"
+  },
+  {
+   "data": "2026-12-05",
+   "data_br": "05/12/2026",
+   "ddmm": "05/12",
+   "dia_curto": "Sáb",
+   "rotulo": "Sábado",
+   "nivel": 2,
+   "nivel_nome": "Atenção",
+   "nivel_curto": "Atenção",
+   "nivel_cor_bg": "#fef9c3",
+   "nivel_cor_fg": "#854d0e",
+   "nivel_emoji": "🟡",
+   "motivo": "Preparação: o dia seguinte deve ter calor forte.",
+   "janela_critica": "08h às 18h",
+   "sensacao_min": 14,
+   "h_min": "00:00",
+   "sensacao_max": 34,
+   "h_max": "15:00",
+   "horas_previstas": 24,
+   "horas_calor": 10,
+   "periodos_calor": [
+    [
+     8,
+     17
+    ]
+   ],
+   "texto_calor": "08h às 17h",
+   "faixas": [
+    {
+     "chave": "moderado",
+     "nome": "Estresse moderado",
+     "de": 28.0,
+     "ate": 34.0,
+     "cor": "#facc15",
+     "fg": "#111111",
+     "emoji": "🟡",
+     "horas": 8,
+     "periodos": [
+      [
+       8,
+       13
+      ],
+      [
+       16,
+       17
+      ]
+     ],
+     "texto": "08h às 13h e 16h às 17h"
+    },
+    {
+     "chave": "forte",
+     "nome": "Estresse forte",
+     "de": 34.0,
+     "ate": 38.0,
+     "cor": "#ea580c",
+     "fg": "#ffffff",
+     "emoji": "🟠",
+     "horas": 2,
+     "periodos": [
+      [
+       14,
+       15
+      ]
+     ],
+     "texto": "14h às 15h"
+    }
+   ],
+   "faixa_max": {
+    "chave": "forte",
+    "nome": "Estresse forte",
+    "cor": "#ea580c",
+    "fg": "#ffffff",
+    "emoji": "🟠"
+   },
+   "uv_max": 9,
+   "uv_nome": "muito alto",
+   "h_uv_max": "13:00"
   }
  ],
  "orientacoes": [
@@ -166,16 +187,16 @@
    "cor_bg": "#fef9c3",
    "emoji": "🟡",
    "dias": [
-    "2026-12-02"
+    "2026-12-05"
    ],
    "rotulos": [
-    "Hoje"
+    "Sábado"
    ],
    "horarios": [
     {
-     "data": "2026-12-02",
-     "rotulo": "Hoje",
-     "texto": "10h às 15h"
+     "data": "2026-12-05",
+     "rotulo": "Sábado",
+     "texto": "08h às 18h"
     }
    ],
    "orientacoes": [
@@ -196,8 +217,8 @@
     "2026-12-04"
    ],
    "rotulos": [
-    "Amanhã",
-    "Sexta"
+    "Hoje",
+    "Amanhã"
    ],
    "horarios": [],
    "orientacoes": [
