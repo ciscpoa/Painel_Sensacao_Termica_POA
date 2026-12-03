@@ -1,16 +1,18 @@
-# Previsão meteorológica a cada 3 h; estações + alertas regionais a cada 15 min.
+# Previsão meteorológica a cada 3 h; estações + alertas regionais a cada 10 min.
 #
+# A Helper renova a resposta das estações nos minutos :00, :10, :20, :30, :40 e :50
+# (conferido em 03/12/2026). As estações rodam 5 minutos depois: :05, :15, :25, :35, :45, :55.
 # A agenda do GitHub (schedule) é "melhor esforço": em dez/2026 ela disparou só 2 a 3 vezes
-# por dia neste repositório, em vez de 96. Por isso o ritmo de 15 minutos deve vir de um
-# disparo externo (cron-job.org ou o servidor do CISC) pela API workflow_dispatch, com
-# inputs.tarefa = "estacoes" a cada 15 min e "previsao" a cada 3 h. Ver o README.
-# Os schedules abaixo ficam como reserva.
+# por dia neste repositório. Por isso o ritmo deve vir de um disparo externo (cron-job.org ou o
+# servidor do CISC) pela API workflow_dispatch, com inputs.tarefa = "estacoes" nesses minutos e
+# "previsao" a cada 3 h. Ver o README. Os schedules abaixo ficam como reserva.
+# A mensagem interna em PDF tem workflow próprio (mensagem_interna.yml) e não vai para o site.
 name: Atualizar painel de sensação térmica
 
 on:
   schedule:
     # Minutos deslocados para evitar o início exato da hora e reativar a agenda.
-    - cron: "8,23,38,53 * * * *"  # estações e alertas regionais
+    - cron: "5,15,25,35,45,55 * * * *"  # estações e alertas regionais (5 min após a Helper)
     - cron: "10 */3 * * *"        # previsão meteorológica
   workflow_dispatch:
     inputs:
@@ -37,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       FAZ_PREVISAO: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tarefa != 'estacoes') || github.event.schedule == '10 */3 * * *' }}
-      FAZ_ESTACOES: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tarefa != 'previsao') || github.event.schedule == '8,23,38,53 * * * *' }}
+      FAZ_ESTACOES: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tarefa != 'previsao') || github.event.schedule == '5,15,25,35,45,55 * * * *' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,7 +54,7 @@ jobs:
       - name: Instalar dependências
         run: pip install -r requirements.txt
 
-      - name: Testar os gatilhos do protocolo, a mensagem e a coleta das estações
+      - name: Testar os gatilhos do protocolo, a mensagem interna e a coleta das estações
         run: python -m pytest -q tests
 
       - name: Gerar previsão meteorológica (ciclo de 3 horas)
@@ -70,20 +72,13 @@ jobs:
         if: ${{ steps.estacoes.outcome == 'failure' }}
         run: echo "::warning::A coleta das estações falhou. O arquivo JSON anterior foi preservado; consulte os diagnósticos acima para identificar a causa por estação."
 
-      # Lê só docs/dados/previsao.json (sem rede). Roda em toda execução para que, depois da
-      # meia-noite, "Hoje" já aponte para o novo dia; sem mudança, nada é gravado.
-      - name: Gerar mensagem "Calor e trabalho na rua" (hoje + 2 dias)
-        id: mensagem
-        continue-on-error: true
-        run: python gerar_mensagem.py --silencioso
-
       # Um único commit agrega os resultados disponíveis nesta execução. Em vez de rebase (que
       # entrava em conflito quando duas execuções gravavam os mesmos arquivos), os arquivos
       # gerados são guardados, o ramo é alinhado a origin/main e os arquivos são repostos.
       # O index.html não é reposto: só a versão (?v=) é carimbada de novo sobre a versão mais
       # recente, para não desfazer edições feitas no meio tempo.
       - name: Persistir arquivos gerados
-        if: ${{ steps.previsao.outcome == 'success' || steps.estacoes.outcome == 'success' || steps.mensagem.outcome == 'success' }}
+        if: ${{ steps.previsao.outcome == 'success' || steps.estacoes.outcome == 'success' }}
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
@@ -97,9 +92,6 @@ jobs:
           fi
           if [ "${{ steps.estacoes.outcome }}" = "success" ]; then
             ARQUIVOS+=(docs/dados/estacoes.json)
-          fi
-          if [ "${{ steps.mensagem.outcome }}" = "success" ]; then
-            ARQUIVOS+=(docs/mensagem)
           fi
 
           GUARDA=$(mktemp -d)
