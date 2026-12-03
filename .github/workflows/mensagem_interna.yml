@@ -1,0 +1,60 @@
+# Mensagem interna "Calor e trabalho na rua" (hoje + 2 dias) em PDF, sob demanda.
+#
+# Não publica nada no site nem grava no repositório. O PDF sai protegido pela senha do secret
+# SENHA_PDF_MENSAGEM (AES-256) e fica como artefato da execução por 7 dias. A senha é
+# obrigatória porque, em repositório público, qualquer conta do GitHub consegue baixar os
+# artefatos das execuções.
+#
+# Para gerar: Actions > "Mensagem interna de calor (PDF)" > Run workflow. Ao terminar, baixe
+# "mensagem-calor-pdf" no fim da página da execução e abra o PDF com a senha.
+name: Mensagem interna de calor (PDF)
+
+on:
+  workflow_dispatch:
+    inputs:
+      atualizar_previsao:
+        description: "Baixar a previsão mais recente antes de gerar (não grava no repositório)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  pdf:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir a senha do PDF
+        env:
+          SENHA_PDF_MENSAGEM: ${{ secrets.SENHA_PDF_MENSAGEM }}
+        run: |
+          if [ -z "$SENHA_PDF_MENSAGEM" ]; then
+            echo "::error::Cadastre o secret SENHA_PDF_MENSAGEM em Settings > Secrets and variables > Actions. Sem senha o PDF não é gerado, porque os artefatos de repositório público podem ser baixados por qualquer conta do GitHub."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Atualizar a previsão (só nesta execução)
+        if: ${{ inputs.atualizar_previsao }}
+        run: python gerar_painel.py
+
+      - name: Gerar o PDF protegido por senha
+        env:
+          SENHA_PDF_MENSAGEM: ${{ secrets.SENHA_PDF_MENSAGEM }}
+        run: python gerar_mensagem.py --formatos pdf --senha-env SENHA_PDF_MENSAGEM --saida saida/mensagem --silencioso
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mensagem-calor-pdf
+          path: saida/mensagem/*.pdf
+          retention-days: 7
+          if-no-files-found: error
