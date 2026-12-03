@@ -403,11 +403,12 @@ def _coletar_dados_gfs(
     params = {
         "latitude": ",".join(f"{v:.5f}" for v in latitudes),
         "longitude": ",".join(f"{v:.5f}" for v in longitudes),
+        # No GFS, GHI e DHI são campos nativos. A radiação direta
+        # horizontal e a DNI são derivadas abaixo por balanço radiativo
+        # e geometria solar, evitando depender de campos derivados extras.
         "hourly": ",".join((
             "shortwave_radiation_instant",
-            "direct_radiation_instant",
             "diffuse_radiation_instant",
-            "direct_normal_irradiance_instant",
             "cloud_cover",
             "dew_point_2m",
         )),
@@ -425,11 +426,34 @@ def _coletar_dados_gfs(
     )
     resposta.raise_for_status()
 
+    payload_gfs = resposta.json()
     locais = _normalizar_respostas(
-        resposta.json(),
+        payload_gfs,
         len(ids),
         "NOAA GFS/Open-Meteo",
     )
+    # Falha cedo e com mensagem explícita se a API retornar estrutura sem
+    # a série horária necessária. Evita esconder o erro em todas as estações.
+    for indice, local in enumerate(locais):
+        hourly = local.get("hourly") or {}
+        tempos = hourly.get("time") or []
+        if not tempos:
+            raise RuntimeError(
+                f"Resposta GFS da localização {indice + 1} sem hourly.time. "
+                f"Chaves recebidas: {sorted(hourly.keys())}"
+            )
+        faltantes = [
+            nome for nome in (
+                "shortwave_radiation_instant",
+                "diffuse_radiation_instant",
+                "cloud_cover",
+            ) if nome not in hourly
+        ]
+        if faltantes:
+            raise RuntimeError(
+                f"Variáveis obrigatórias ausentes na localização {indice + 1}: "
+                f"{faltantes}. Chaves recebidas: {sorted(hourly.keys())}"
+            )
     return dict(zip(ids, locais))
 
 
@@ -511,18 +535,24 @@ def _selecionar_radiacao_gfs(
     resposta: dict[str, Any],
     instante_obs: datetime,
 ) -> dict[str, Any]:
-    """Obtém GHI/DNI/DHI/cloud cover no timestamp real da observação Helper."""
-    # Interpola primeiro GHI e nebulosidade. À noite, algumas APIs podem
-    # devolver as componentes direta/difusa/DNI como nulas; nesse caso não
-    # precisamos dessas componentes para o balanço radiativo.
+    """Interpola GHI, DHI, nebulosidade e ponto de orvalho no horário Helper.
+
+    GFS fornece GHI e DHI. A direta horizontal é GHI - DHI e a DNI é
+    calculada depois, com o ângulo zenital do mesmo instante. Assim, não
+    dependemos dos campos derivados direct_radiation_instant e
+    direct_normal_irradiance_instant da API.
+    """
     interp_ghi = _interpolar_variavel_gfs(
         resposta, "shortwave_radiation_instant", instante_obs
+    )
+    interp_dhi = _interpolar_variavel_gfs(
+        resposta, "diffuse_radiation_instant", instante_obs
     )
     interp_cloud = _interpolar_variavel_gfs(
         resposta, "cloud_cover", instante_obs
     )
 
-    # Ponto de orvalho é necessário apenas como fallback para RH ausente.
+    # Ponto de orvalho só é indispensável quando falta umidade na Helper.
     try:
         dew_point = _interpolar_variavel_gfs(
             resposta, "dew_point_2m", instante_obs
@@ -530,71 +560,48 @@ def _selecionar_radiacao_gfs(
     except ValueError:
         dew_point = None
 
-    ghi = interp_ghi["value"]
-    cloud_cover = interp_cloud["value"]
+    ghi = float(interp_ghi["value"])
+    dhi_bruto = float(interp_dhi["value"])
+    cloud_cover = float(interp_cloud["value"])
 
-    if not (0.0 <= cloud_cover <= 100.0):
+    if not math.isfinite(ghi) or not 0.0 <= ghi <= 1600.0:
+        raise ValueError(f"GHI GFS fora da faixa física: {ghi!r} W/m².")
+    if not math.isfinite(dhi_bruto) or dhi_bruto < 0.0 or dhi_bruto > 1600.0:
+        raise ValueError(f"DHI GFS fora da faixa física: {dhi_bruto!r} W/m².")
+    if not 0.0 <= cloud_cover <= 100.0:
         raise ValueError("cloud_cover GFS fora da faixa física de 0 a 100%.")
 
+    # Limita pequenas inconsistências numéricas: DHI nunca pode exceder GHI.
+    ghi = max(0.0, ghi)
+    dhi = min(max(0.0, dhi_bruto), ghi)
+    dir_h = max(0.0, ghi - dhi)
+
     if ghi <= 1.0:
-        # Durante a noite o GFS pode retornar nulos nas componentes derivadas.
         ghi = 0.0
-        dir_h = 0.0
         dhi = 0.0
-        dni = 0.0
-        interpolados_rad = [interp_ghi]
-    else:
-        interp_dir = _interpolar_variavel_gfs(
-            resposta, "direct_radiation_instant", instante_obs
-        )
-        interp_dhi = _interpolar_variavel_gfs(
-            resposta, "diffuse_radiation_instant", instante_obs
-        )
-        interp_dni = _interpolar_variavel_gfs(
-            resposta, "direct_normal_irradiance_instant", instante_obs
-        )
+        dir_h = 0.0
 
-        dir_h = interp_dir["value"]
-        dhi = interp_dhi["value"]
-        dni = interp_dni["value"]
-        interpolados_rad = [interp_ghi, interp_dir, interp_dhi, interp_dni]
-
-        if None in (ghi, dir_h, dhi, dni):
-            raise ValueError("Componentes de radiação instantânea GFS incompletas.")
-        if any(v < 0.0 for v in (ghi, dir_h, dhi, dni)):
-            raise ValueError("GFS retornou componente de radiação negativa.")
-        if ghi > 1600.0 or dir_h > 1600.0 or dhi > 1600.0 or dni > 1800.0:
-            raise ValueError("Radiação GFS fora da faixa física esperada.")
-
-        # O GFS disponibiliza GHI e radiação difusa nativas; a direta
-        # horizontal resulta do balanço GHI - DHI. O valor direct_radiation
-        # instantâneo da API é mantido se for consistente com esse balanço.
-        direta_balanco = max(0.0, ghi - dhi)
-        tolerancia_balanco = max(15.0, 0.12 * ghi)
-        if abs(dir_h - direta_balanco) > tolerancia_balanco:
-            dir_h = direta_balanco
-
-    tempos_ref = [
-        item["time_start"] for item in interpolados_rad
-    ] + [item["time_end"] for item in interpolados_rad]
-    tempos_ref += [interp_cloud["time_start"], interp_cloud["time_end"]]
+    # Registra a janela temporal usada por cada variável efetivamente
+    # necessária. O timestamp final é o instante real da observação Helper.
+    itens = [interp_ghi, interp_dhi, interp_cloud]
     if dew_point is not None:
-        tempos_ref += [dew_point["time_start"], dew_point["time_end"]]
-    inicio = min(tempos_ref)
-    fim = max(tempos_ref)
-    obs = _as_utc_timestamp(instante_obs)
+        itens.append(dew_point)
+    tempos_ref = [item["time_start"] for item in itens]
+    tempos_ref += [item["time_end"] for item in itens]
 
+    obs = _as_utc_timestamp(instante_obs)
     return {
         "valid_time": obs,
-        "time_start": inicio,
-        "time_end": fim,
+        "time_start": min(tempos_ref),
+        "time_end": max(tempos_ref),
         "interpolation_fraction": float(interp_ghi["fraction"]),
         "age_minutes": 0.0,
-        "ghi_wm2": float(ghi),
-        "direta_h_wm2": float(dir_h),
-        "dhi_wm2": float(dhi),
-        "dni_wm2": float(dni),
-        "cloud_cover_pct": float(cloud_cover),
+        "ghi_wm2": ghi,
+        "direta_h_wm2": dir_h,
+        "dhi_wm2": dhi,
+        # DNI é calculada após conhecer o zênite solar do timestamp Helper.
+        "dni_wm2": None,
+        "cloud_cover_pct": cloud_cover,
         "dew_point_c": (
             float(dew_point["value"]) if dew_point is not None else None
         ),
@@ -644,6 +651,43 @@ def _radiacao_derivada_do_uv_estacao(est: dict[str, Any]) -> bool | None:
         _num(leitura_rad.get("value")),
         _num(leitura_uv.get("value")),
     )
+
+
+# Função de compatibilidade/auditoria. Não decide a fonte radiativa usada:
+# a Tmrt desta versão utiliza sempre GFS, independentemente do campo Helper.
+def _radiacao_helper_e_medida(estacoes: list[dict[str, Any]]) -> bool:
+    testes = [_radiacao_derivada_do_uv_estacao(est) for est in estacoes]
+    testes_validos = [teste for teste in testes if teste is not None]
+    return bool(testes_validos) and not any(teste is True for teste in testes_validos)
+
+
+def _separar_radiacao_razo_muller_witwer(
+    ghi: float,
+    zenite: float,
+) -> tuple[float, float, float]:
+    """Compatibilidade com análises antigas; não é usado na rotina GFS.
+
+    Retorna (DHI, direta horizontal, DNI) a partir de GHI e zênite.
+    """
+    ghi = max(0.0, float(ghi))
+    cos_zen = math.cos(math.radians(float(zenite)))
+    if ghi <= 1.0 or cos_zen <= (5.0 / 1367.7):
+        return ghi, 0.0, 0.0
+    # A decomposição empírica antiga é mantida somente para testes/histórico.
+    # O pipeline atual usa o DHI diretamente fornecido pelo GFS.
+    constante_solar = 1367.7
+    exrad = max(cos_zen * constante_solar, 1.0)
+    kt = ghi / exrad
+    aoi = math.acos(max(-1.0, min(1.0, cos_zen)))
+    kd = (
+        1.58 * kt + 0.991 * aoi - 5.084 * kt ** 2 - 2.11 * kt * aoi
+        - 1.16 * aoi ** 2 + 2.918 * kt ** 3 + 1.307 * kt ** 2 * aoi
+        + 0.762 * kt * aoi ** 2 + 0.432 * aoi ** 3 + 0.718
+    )
+    dhi = min(max(kd * ghi, 0.0), ghi)
+    dir_h = ghi - dhi
+    dni = dir_h / max(cos_zen, math.cos(math.radians(87.0)))
+    return dhi, dir_h, dni
 
 
 def _preparar_vento_utci(v_10: float) -> tuple[float, bool]:
@@ -827,7 +871,6 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
                     ghi = rad["ghi_wm2"]
                     dir_h = rad["direta_h_wm2"]
                     dhi = rad["dhi_wm2"]
-                    dni = rad["dni_wm2"]
                     nuvens = rad["cloud_cover_pct"]
                     fonte_radiacao = MODELO_RADIACAO
                     fonte_nuvens = MODELO_COBERTURA_NUVENS
@@ -841,6 +884,16 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
                             indices.zenite_solar(instante_solar, lat, lon)
                         ).reshape(-1)[0]
                     )
+
+                    # DNI = direta horizontal / cos(zênite), com limite
+                    # de 87° para evitar singularidade em sol muito rasante.
+                    if ghi <= 1.0 or zen >= 90.0:
+                        dni = 0.0
+                    else:
+                        cos_zen = math.cos(math.radians(zen))
+                        dni = dir_h / max(cos_zen, math.cos(math.radians(87.0)))
+                    if not math.isfinite(dni) or dni < 0.0 or dni > 1800.0:
+                        raise ValueError(f"DNI derivada do GFS fora da faixa física: {dni!r} W/m².")
 
                     # ----------------------------------------
                     # 8. TEMPERATURA MÉDIA RADIANTE (TMRT)
@@ -991,7 +1044,8 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
             f"rajada={rajada} m/s; rad_fonte={fonte_radiacao}; "
             f"GHI={ghi}; horário Helper={props['observed_at_local']}; "
             f"horário GFS interpolado={props['rad_timestamp_utc']}; "
-            f"UTCI={utci_val}; status={status}"
+            f"UTCI={utci_val}; status={status}; "
+            f"detalhe_erro={detalhe_erro or erro_gfs_estacao or erro_gfs}"
         )
 
     return {"type": "FeatureCollection", "features": features}
