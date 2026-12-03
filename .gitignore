@@ -4,3 +4,5 @@ __pycache__/
 .pytest_cache/
 .cache_openmeteo*
 *.sqlite
+# Mensagem interna (PDF e texto): não vai para o repositório nem para o site
+saida/
