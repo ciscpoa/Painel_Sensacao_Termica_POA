@@ -1,6 +1,6 @@
 ## Calor e trabalho na rua · Porto Alegre
 
-Sensação térmica (UTCI) prevista. Previsão de 03/12/2026 às 11:15.
+Sensação térmica (UTCI) prevista. Previsão de 03/12/2026 às 11:16.
 
 | Dia | Nível de calor | Sensação mín. | Sensação máx. | Horas de estresse por calor | Períodos por faixa |
 |---|---|---:|---:|---:|---|
