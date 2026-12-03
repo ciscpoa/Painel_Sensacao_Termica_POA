@@ -1,24 +1,32 @@
 
 """Coleta das 10 estações Helper de Porto Alegre e cálculo de Tmrt/UTCI.
 
-A coleta utiliza a rota pública weather-monitor do aplicativo POA Clima
-(clima.helpertecnologia.com.br/poadc). Em 02/12/2026 a Helper desativou a rota
-antiga (dashboard/weather-monitor/public/sensors, HTTP 404). A rota nova exige o
-cabeçalho x-timezone e publica somente temperatura, chuva acumulada e vento médio
-(em km/h). Como a umidade relativa deixou de ser publicada, ela é estimada pelo
-ponto de orvalho do ECMWF IFS no horário da leitura, combinado com a temperatura
-medida na estação (ver _ur_por_ponto_de_orvalho).
+A coleta usa a rota documentada pela Helper em 03/12/2026 (API de Leitura de
+Estações Meteorológicas e Fluviométricas, revisão 1.5.0):
+GET /dashboard/weather-monitor/public/sensors/{hash}, em que o hash identifica o
+contrato de Porto Alegre. A resposta traz, por estação, latitude e longitude e
+as leituras de temperature, humidity, atm_pressure, solar_radiation, uv_index,
+wind_direction, accumulated_rain, wind_speed e wind_burst (vento em m/s). A
+Helper atualiza a resposta a cada 10 minutos.
 
-A radiação de onda curta utilizada nas estações vem do satélite NOAA GOES-19,
-por meio da Satellite Radiation API do Open-Meteo, em resolução nativa de
-10 minutos.
+Radiação de onda curta. A Tmrt usa a mesma metodologia da previsão (Open-Meteo):
+radiação global horizontal (GHI) separada em difusa e direta pelo modelo de
+Razo, Müller e Witwer, como o Open-Meteo faz para os modelos que só fornecem
+GHI (Zensun.calculateDiffuseRadiationBackwards), DNI = direta horizontal /
+cos(zênite) com o zênite limitado a 87°, e indices.tmrt_era5 com a cobertura de
+nuvens do ECMWF IFS na onda longa.
 
-A API fornece GHI observado pelo satélite. Para GOES-19, as componentes
-DNI, DHI e radiação direta horizontal são estimadas pelo Open-Meteo a partir
-da GHI usando o método de partição de Razo, Müller e Witwer.
+A GHI vem da própria estação (solar_radiation) quando ela é medida. Em
+03/12/2026 o campo solar_radiation da Helper era o índice UV multiplicado por
+24,2 em todas as estações (e não radiação no espectro completo): ao meio-dia
+de céu limpo ele marcava 19 a 225 W/m², contra 780 a 1036 W/m² do GOES-19.
+Enquanto o campo for derivado do UV (razão 24,2), o código o recusa e usa a
+GHI do satélite NOAA GOES-19 (Satellite Radiation API do Open-Meteo, 10 min),
+cujas componentes o Open-Meteo separa pelo mesmo modelo de Razo, Müller e
+Witwer. A fonte usada em cada estação fica em "fonte_radiacao".
 
-A correção de onda longa da Tmrt utiliza a cobertura de nuvens do ECMWF IFS
-HRES, interpolada para o horário do registro GOES selecionado.
+A umidade relativa vem do sensor da estação; se faltar, é estimada pelo ponto
+de orvalho do ECMWF IFS com a temperatura medida (_ur_por_ponto_de_orvalho).
 
 A função física indices.tmrt_era5 e o cálculo da UTCI permanecem iguais
 aos utilizados no restante do projeto. O módulo de previsão não é alterado.
@@ -27,6 +35,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import math
+import os
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -47,26 +56,47 @@ FUSO_POA = ZoneInfo("America/Sao_Paulo")
 # Identificador do contrato de Porto Alegre.
 CONTRACT_ID_POA = "61898029-2a65-4789-93b3-d58be1898d93"
 
-# Rota usada pelo aplicativo POA Clima desde 02/12/2026 (a rota antiga
-# dashboard/weather-monitor/public/sensors passou a responder 404).
-# Sem o cabeçalho x-timezone a API responde 400.
-URL_API_HELPER = (
-    "https://api.helpertecnologia.com.br/defesa-civil/"
-    "bff/public/dashboard/weather-monitor/poadc"
+# Rota documentada pela Helper em 03/12/2026 (revisão 1.5.0 da API). O hash
+# identifica o contrato de Porto Alegre; pode ser trocado pela variável de
+# ambiente HELPER_HASH (por exemplo, um secret do GitHub Actions).
+HASH_CONTRATO_POA = os.environ.get(
+    "HELPER_HASH",
+    "c3f68d707fe4be61a660dda49bcd3c9f4c1b09b7a7445ab1bee289f5a5bbbabd",
 )
 
-PARAMS_API_HELPER = {"station_type": "METEOROLOGICAL"}
+URL_API_HELPER = (
+    "https://api.helpertecnologia.com.br/"
+    "dashboard/weather-monitor/public/sensors/" + HASH_CONTRATO_POA
+)
+
+# Endereço publicado nos metadados, sem o hash do contrato.
+URL_API_HELPER_PUBLICA = (
+    "https://api.helpertecnologia.com.br/"
+    "dashboard/weather-monitor/public/sensors/{hash}"
+)
+
+PARAMS_API_HELPER: dict[str, str] = {}
 
 CABECALHOS_API_HELPER = {
     "Accept": "application/json",
-    "x-timezone": "America/Sao_Paulo",
-    "Origin": "https://clima.helpertecnologia.com.br",
-    "Referer": "https://clima.helpertecnologia.com.br/poadc",
     "User-Agent": (
         "CISC-Painel-Calor/1.0 "
         "(+https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/)"
     ),
 }
+
+# Radiação da estação: só é usada quando é medida. Em 03/12/2026 o campo
+# solar_radiation era uv_index × 24,2 em todas as estações.
+FONTE_RADIACAO = "estacao"   # "estacao" (com recusa automática) ou "satelite"
+FATOR_RADIACAO_DERIVADA_UV = 24.2
+TOLERANCIA_FATOR_UV = 0.15
+UV_MINIMO_TESTE_DERIVADA = 0.5
+IDADE_MAXIMA_RADIACAO_ESTACAO_MIN = 30.0
+CONSTANTE_SOLAR_WM2 = 1367.7   # Zensun.solarConstant do Open-Meteo
+MODELO_RADIACAO_ESTACAO = (
+    "GHI medida na estação Helper; difusa e direta pelo modelo de "
+    "Razo, Müller e Witwer (mesma separação do Open-Meteo)"
+)
 
 # Umidade relativa estimada quando a estação não publica o sensor humidity.
 MODELO_UMIDADE = (
@@ -883,6 +913,143 @@ def _coordenadas_estacao(
     return padrao
 
 
+def _separar_radiacao_razo_muller_witwer(
+    ghi: float,
+    zenite: float
+) -> tuple[float, float, float]:
+
+    """GHI -> (difusa, direta horizontal, DNI), como o Open-Meteo.
+
+    Mesmo cálculo de Zensun.calculateDiffuseRadiationBackwards (Razo, Müller e
+    Witwer) e de Zensun.calculateInstantDNI no código do Open-Meteo: abaixo de
+    5 W/m² de radiação extraterrestre toda a GHI é difusa; kt = GHI / (sen α ·
+    1367,7), limitado a 0,95 da constante solar; kd é o polinômio de terceiro
+    grau em kt e no ângulo zenital (rad); DNI = direta / max(cos z, cos 87°).
+    """
+
+    ghi = max(0.0, float(ghi))
+    sen_alfa = math.cos(math.radians(float(zenite)))
+
+    if sen_alfa <= 5.0 / CONSTANTE_SOLAR_WM2:
+        return ghi, 0.0, 0.0
+
+    exrad = min(sen_alfa * CONSTANTE_SOLAR_WM2, 0.95 * CONSTANTE_SOLAR_WM2)
+    kt = ghi / exrad
+    aoi = math.acos(sen_alfa)
+
+    kd = (
+        1.58 * kt + 0.991 * aoi - 5.084 * kt ** 2 - 2.11 * kt * aoi
+        - 1.16 * aoi ** 2 + 2.918 * kt ** 3 + 1.307 * kt ** 2 * aoi
+        + 0.762 * kt * aoi ** 2 + 0.432 * aoi ** 3 + 0.718
+    )
+
+    difusa = min(max(kd * ghi, 0.0), ghi)
+    direta_h = ghi - difusa
+    dni = direta_h / max(sen_alfa, math.cos(math.radians(87.0)))
+
+    return difusa, direta_h, dni
+
+
+def _leitura(
+    est: dict[str, Any],
+    tipo: str
+) -> dict[str, Any] | None:
+
+    """Leitura bruta (valor, unidade e horário) de um sensor da estação."""
+
+    for leitura in (
+        est.get("readings")
+        or est.get("sensor_readings")
+        or est.get("sensors")
+        or []
+    ):
+
+        if isinstance(leitura, dict) and leitura.get("sensor_type") == tipo:
+
+            return leitura
+
+    return None
+
+
+def _radiacao_derivada_do_uv(
+    radiacao: float | None,
+    uv: float | None
+) -> bool | None:
+
+    """True se solar_radiation = uv_index × 24,2; None se não dá para saber."""
+
+    if radiacao is None or uv is None or uv < UV_MINIMO_TESTE_DERIVADA:
+
+        return None
+
+    return abs(radiacao / uv - FATOR_RADIACAO_DERIVADA_UV) <= TOLERANCIA_FATOR_UV
+
+
+def _radiacao_helper_e_medida(
+    estacoes: list[dict[str, Any]]
+) -> bool:
+
+    """A GHI da Helper só é aceita se nenhuma estação mostrar a razão 24,2
+    com o UV e pelo menos uma permitir o teste (UV de 0,5 ou mais)."""
+
+    testes = [
+        _radiacao_derivada_do_uv(
+            _num((_leitura(est, "solar_radiation") or {}).get("value")),
+            _num((_leitura(est, "uv_index") or {}).get("value")),
+        )
+        for est in estacoes
+    ]
+
+    testes = [t for t in testes if t is not None]
+
+    return bool(testes) and not any(testes)
+
+
+def _radiacao_da_estacao(
+    est: dict[str, Any],
+    lat: float,
+    lon: float,
+    instante_obs: datetime,
+) -> dict[str, Any]:
+
+    """GHI da estação separada em difusa, direta e DNI (Razo, Müller e Witwer)."""
+
+    leitura = _leitura(est, "solar_radiation")
+    ghi = _num((leitura or {}).get("value"))
+
+    if ghi is None or not (0.0 <= ghi <= 1500.0):
+        raise ValueError("solar_radiation ausente ou fora da faixa física.")
+
+    instante = (
+        _parse_tempo_utc(leitura["created_at"])
+        if leitura.get("created_at") else pd.Timestamp(instante_obs)
+    )
+
+    idade = abs(
+        (pd.Timestamp(instante_obs).tz_convert("UTC") - instante).total_seconds()
+    ) / 60.0
+
+    if idade > IDADE_MAXIMA_RADIACAO_ESTACAO_MIN:
+        raise ValueError(
+            f"solar_radiation com {idade:.0f} min de diferença da temperatura."
+        )
+
+    zen = float(np.asarray(indices.zenite_solar(
+        pd.DatetimeIndex([instante]), lat, lon
+    )).reshape(-1)[0])
+
+    dhi, dir_h, dni = _separar_radiacao_razo_muller_witwer(ghi, zen)
+
+    return {
+        "valid_time": instante,
+        "age_minutes": round(idade, 1),
+        "ghi_wm2": ghi,
+        "direta_h_wm2": dir_h,
+        "dhi_wm2": dhi,
+        "dni_wm2": dni,
+    }
+
+
 def _interpolar_ifs(
     resposta: dict[str, Any],
     instante: pd.Timestamp,
@@ -953,19 +1120,14 @@ def coletar_estacoes_helper(
     Coleta as estações do contrato de Porto Alegre.
 
     API Helper:
-        weather-monitor/public/sensors
+        dashboard/weather-monitor/public/sensors/{hash}
 
     Filtro:
-        contract_id == CONTRACT_ID_POA
+        contract_id == CONTRACT_ID_POA e estações de HELPER_STATIONS
 
     Sensores:
-        temperature
-        humidity
-        wind_speed
-        wind_burst
-        wind_direction
-        accumulated_rain
-        solar_radiation
+        temperature, humidity, wind_speed, wind_burst, wind_direction,
+        accumulated_rain, solar_radiation, uv_index
     """
 
     agora_utc = datetime.now(timezone.utc)
@@ -1036,8 +1198,8 @@ def coletar_estacoes_helper(
             est.get("contract_id", "")
         ).strip()
 
-        # A rota antiga retornava vários contratos. A rota nova já é
-        # exclusiva de Porto Alegre (poadc) e não traz contract_id.
+        # A rota do hash já é do contrato de Porto Alegre; o filtro fica
+        # como proteção caso a resposta traga outros contratos.
         if contrato and contrato != CONTRACT_ID_POA:
             continue
 
@@ -1073,6 +1235,22 @@ def coletar_estacoes_helper(
         f"[HELPER] {len(por_id)} das "
         f"{len(HELPER_STATIONS)} estações cadastradas "
         "foram encontradas no contrato de Porto Alegre."
+    )
+
+    # A GHI da Helper só é usada se for medida (ver _radiacao_helper_e_medida).
+    usar_radiacao_estacao = (
+        FONTE_RADIACAO == "estacao"
+        and _radiacao_helper_e_medida(list(por_id.values()))
+    )
+
+    print(
+        "[RADIAÇÃO] "
+        + (
+            "GHI medida nas estações Helper."
+            if usar_radiacao_estacao else
+            "GHI da Helper recusada (derivada do UV ou sem teste possível); "
+            "usando GOES-19."
+        )
     )
 
     # Coordenadas publicadas pela API (reserva: HELPER_STATIONS).
@@ -1170,9 +1348,17 @@ def coletar_estacoes_helper(
             sens.get("wind_direction")
         )
 
+        # Índice UV medido (sensor uv_index). Na rota antiga o UV vinha,
+        # trocado, no campo solar_radiation.
         uv = _num(
+            sens.get("uv_index")
+        )
+
+        ghi_helper = _num(
             sens.get("solar_radiation")
         )
+
+        ghi_helper_derivada = _radiacao_derivada_do_uv(ghi_helper, uv)
 
         # Horário real das leituras Helper.
         dt_obs = _parse_ts(
@@ -1220,6 +1406,8 @@ def coletar_estacoes_helper(
 
         detalhe_erro = None
 
+        fonte_radiacao = None
+
         fonte_nuvens = None
 
         # ----------------------------------------------------
@@ -1242,7 +1430,7 @@ def coletar_estacoes_helper(
                     "Leitura Helper fora da faixa física"
                 )
 
-            elif erro_radiacao:
+            elif erro_radiacao and not usar_radiacao_estacao:
 
                 status = (
                     "Radiação GOES-19 indisponível"
@@ -1255,13 +1443,34 @@ def coletar_estacoes_helper(
                 try:
 
                     # ----------------------------------------
-                    # 7. SELECIONAR RADIAÇÃO GOES-19
+                    # 7. RADIAÇÃO: ESTAÇÃO (SE MEDIDA) OU GOES-19
                     # ----------------------------------------
 
-                    rad = _selecionar_radiacao_goes19(
-                        radiacao_por_id[sid],
-                        dt_obs,
-                    )
+                    rad = None
+
+                    if usar_radiacao_estacao:
+
+                        try:
+
+                            rad = _radiacao_da_estacao(est, lat, lon, dt_obs)
+
+                            fonte_radiacao = MODELO_RADIACAO_ESTACAO
+
+                        except ValueError as erro_estacao:
+
+                            if erro_radiacao:
+                                raise
+
+                            detalhe_erro = str(erro_estacao)[:240]
+
+                    if rad is None:
+
+                        rad = _selecionar_radiacao_goes19(
+                            radiacao_por_id[sid],
+                            dt_obs,
+                        )
+
+                        fonte_radiacao = MODELO_RADIACAO
 
                     ghi = rad["ghi_wm2"]
 
@@ -1375,18 +1584,23 @@ def coletar_estacoes_helper(
                     )
 
                     status = (
-                        "Calculado "
-                        "(Helper + GOES-19 + Tmrt ERA5-HEAT + UTCI)"
-                        if fonte_ur != MODELO_UMIDADE else
-                        "Calculado "
-                        "(Helper + GOES-19 + Tmrt ERA5-HEAT + UTCI; "
-                        "umidade estimada pelo ECMWF IFS)"
+                        "Calculado (Helper + "
+                        + (
+                            "radiação da estação"
+                            if fonte_radiacao == MODELO_RADIACAO_ESTACAO
+                            else "GOES-19"
+                        )
+                        + " + Tmrt ERA5-HEAT + UTCI"
+                        + (
+                            "; umidade estimada pelo ECMWF IFS)"
+                            if fonte_ur == MODELO_UMIDADE else ")"
+                        )
                     )
 
                 except Exception as erro:
 
                     status = (
-                        "Falha no cálculo com radiação GOES-19"
+                        "Falha no cálculo da Tmrt/UTCI"
                     )
 
                     detalhe_erro = str(erro)[:240]
@@ -1444,6 +1658,13 @@ def coletar_estacoes_helper(
 
             "uv_helper_diagnostico": uv,
 
+            # solar_radiation como veio da Helper e se é derivada do UV.
+            "ghi_helper_wm2": ghi_helper,
+
+            "radiacao_helper_derivada_uv": ghi_helper_derivada,
+
+            "fonte_radiacao": fonte_radiacao,
+
             "ghi_wm2": (
                 round(ghi, 1)
                 if ghi is not None else None
@@ -1476,7 +1697,7 @@ def coletar_estacoes_helper(
                 if zen is not None else None
             ),
 
-            "modelo_radiacao": MODELO_RADIACAO,
+            "modelo_radiacao": fonte_radiacao or MODELO_RADIACAO,
 
             "modelo_cobertura_nuvens": MODELO_COBERTURA_NUVENS,
 
