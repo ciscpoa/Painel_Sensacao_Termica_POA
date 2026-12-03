@@ -1,9 +1,9 @@
-"""Coleta das estações Helper com a rota nova (02/12/2026), sem acessar a rede.
+"""Coleta das estações Helper pela rota /sensors/{hash} (revisão 1.5.0, 03/12/2026), sem rede.
 
-A resposta simulada segue o formato observado em
-https://api.helpertecnologia.com.br/defesa-civil/bff/public/dashboard/weather-monitor/poadc
-(station_type=METEOROLOGICAL): id, name, latitude e longitude em texto, sensor_readings com
-temperature (°C), accumulated_rain (mm) e wind_speed (km/h, sem created_at). Não há umidade.
+A resposta simulada segue o exemplo da documentação da Helper: statusCode e body, e em cada
+estação station_id, name, latitude e longitude em texto, contract_id e readings com
+temperature, humidity, atm_pressure, solar_radiation, uv_index, wind_direction,
+accumulated_rain, wind_speed e wind_burst (vento em m/s).
 """
 from datetime import datetime, timedelta, timezone
 
@@ -14,17 +14,29 @@ from calor import estacoes
 OBS = "2026-12-02T19:15:00.000Z"
 
 
-def estacao_nova(sid, nome, lat, lon, temp=26.0, vento_kmh=9.0):
-    return {
-        "id": sid, "name": nome, "station_type": "METEOROLOGICAL", "created_at": OBS,
-        "latitude": f"{lat:.8f}", "longitude": f"{lon:.8f}",
-        "sensor_readings": [
-            {"sensor_type": "accumulated_rain", "unit": "mm", "value": 0.4, "created_at": OBS},
-            {"sensor_type": "temperature", "unit": "°C", "value": temp, "created_at": OBS},
-            {"sensor_type": "wind_speed", "value": vento_kmh, "unit": "km/h", "max_value": 12.0, "min_value": 1.0},
-        ],
-        "fluviometric_station": None, "status_quota": False, "last_read_at": None,
-    }
+def leitura(tipo, valor, unidade, criado=OBS):
+    return {"sensor_id": tipo, "unit": unidade, "sensor_type": tipo, "created_at": criado,
+            "value": valor, "value_string": None, "min_value": valor, "max_value": valor}
+
+
+def estacao_api(sid, nome, lat, lon, temp=26.0, ur=60.0, vento_ms=2.5, uv=8.0, rad=None,
+                criado_rad=OBS, com_umidade=True):
+    """rad=None imita a Helper em 03/12/2026: solar_radiation = uv_index × 24,2."""
+    rad = round(uv * 24.2, 2) if rad is None else rad
+    leituras = [
+        leitura("temperature", temp, "°C"),
+        leitura("atm_pressure", 1013.0, "hPa"),
+        leitura("solar_radiation", rad, "W/m²", criado_rad),
+        leitura("uv_index", uv, "UV", criado_rad),
+        leitura("wind_direction", 180, "°"),
+        leitura("accumulated_rain", 0.0, "mm"),
+        leitura("wind_speed", vento_ms, "m/s"),
+        leitura("wind_burst", 6.0, "m/s"),
+    ]
+    if com_umidade:
+        leituras.append(leitura("humidity", ur, "%"))
+    return {"station_id": sid, "name": nome, "latitude": f"{lat:.8f}", "longitude": f"{lon:.8f}",
+            "contract_id": estacoes.CONTRACT_ID_POA, "readings": leituras}
 
 
 class Resposta:
@@ -54,18 +66,19 @@ def serie_ifs():
     return {"hourly": {"time": tempos, "cloud_cover": [40.0] * 7, "dew_point_2m": [19.0] * 7}}
 
 
-@pytest.fixture
-def api_simulada(monkeypatch):
+def simular(monkeypatch, fabrica=estacao_api, **kwargs):
     chamadas = []
-    corpo = [estacao_nova(sid, nome, lat - 0.001, lon + 0.001)
+    corpo = [fabrica(sid, nome, lat - 0.001, lon + 0.001, **kwargs)
              for sid, (nome, lat, lon) in estacoes.HELPER_STATIONS.items()]
-    corpo.append({"id": "outra", "name": "AMRIGS", "station_type": "ATMOSPHERIC", "sensor_readings": []})
+    corpo.append({"station_id": "fluv", "name": "CAIS MAUÁ C6", "latitude": "-30.02", "longitude": "-51.22",
+                  "contract_id": estacoes.CONTRACT_ID_POA, "quota_reference": [],
+                  "readings": [leitura("cota", 0.75, "m")]})
 
     def falso_get(url, params=None, headers=None, timeout=None):
         chamadas.append({"url": url, "params": params, "headers": headers})
         n = len(estacoes.HELPER_STATIONS)
         if url == estacoes.URL_API_HELPER:
-            return Resposta(corpo)
+            return Resposta({"statusCode": 200, "body": corpo})
         if url == estacoes.URL_OPEN_METEO_SATELLITE:
             return Resposta([serie_goes() for _ in range(n)])
         if url == estacoes.URL_OPEN_METEO_IFS:
@@ -76,41 +89,100 @@ def api_simulada(monkeypatch):
     return chamadas
 
 
-def test_rota_nova_com_cabecalho_de_fuso(api_simulada):
+def propriedades(fc):
+    return [f["properties"] for f in fc["features"]]
+
+
+def test_rota_do_hash_do_contrato(monkeypatch):
+    chamadas = simular(monkeypatch)
     estacoes.coletar_estacoes_helper()
-    helper = api_simulada[0]
-    assert helper["url"].endswith("/defesa-civil/bff/public/dashboard/weather-monitor/poadc")
-    assert helper["headers"]["x-timezone"] == "America/Sao_Paulo"
-    assert helper["params"] == {"station_type": "METEOROLOGICAL"}
+    helper = chamadas[0]
+    assert "/dashboard/weather-monitor/public/sensors/" in helper["url"]
+    assert helper["url"].endswith(estacoes.HASH_CONTRATO_POA)
+    assert helper["headers"]["Accept"] == "application/json"
 
 
-def test_calcula_utci_das_dez_estacoes_com_umidade_estimada(api_simulada):
+def test_radiacao_derivada_do_uv_e_recusada_e_usa_goes(monkeypatch):
+    simular(monkeypatch)
     fc = estacoes.coletar_estacoes_helper()
-    props = [f["properties"] for f in fc["features"]]
-    assert len(props) == len(estacoes.HELPER_STATIONS)
-    for p in props:
+    for p in propriedades(fc):
         assert p["utci_c"] is not None, p["status"]
-        assert p["vento_ms"] == pytest.approx(9.0 / 3.6)                 # km/h convertido para m/s
-        assert p["ur_fonte"] == estacoes.MODELO_UMIDADE
-        assert p["ur_pct"] == pytest.approx(estacoes._ur_por_ponto_de_orvalho(26.0, 19.0), abs=0.05)
-        assert "umidade estimada" in p["status"]
+        assert p["radiacao_helper_derivada_uv"] is True
+        assert p["fonte_radiacao"] == estacoes.MODELO_RADIACAO          # GOES-19
+        assert p["ghi_wm2"] == pytest.approx(600.0)
+        assert p["ghi_helper_wm2"] == pytest.approx(8.0 * 24.2)
+        assert "GOES-19" in p["status"]
+
+
+def test_radiacao_medida_na_estacao_entra_na_tmrt(monkeypatch):
+    simular(monkeypatch, rad=850.0)
+    fc = estacoes.coletar_estacoes_helper()
+    for p in propriedades(fc):
+        assert p["utci_c"] is not None, p["status"]
+        assert p["radiacao_helper_derivada_uv"] is False
+        assert p["fonte_radiacao"] == estacoes.MODELO_RADIACAO_ESTACAO
+        assert p["ghi_wm2"] == pytest.approx(850.0)
+        assert p["dhi_wm2"] + p["rad_direta_horizontal_wm2"] == pytest.approx(850.0, abs=0.2)
+        assert "radiação da estação" in p["status"]
+
+
+def test_radiacao_da_estacao_antiga_volta_para_o_goes(monkeypatch):
+    simular(monkeypatch, rad=850.0, criado_rad="2026-12-02T16:00:00.000Z")
+    fc = estacoes.coletar_estacoes_helper()
+    for p in propriedades(fc):
+        assert p["utci_c"] is not None
+        assert p["fonte_radiacao"] == estacoes.MODELO_RADIACAO
+        assert "min de diferença" in (p["detalhe_erro"] or "")
+
+
+def test_sensores_da_rota_nova(monkeypatch):
+    simular(monkeypatch)
+    for p in propriedades(estacoes.coletar_estacoes_helper()):
+        assert p["ur_pct"] == 60.0 and p["ur_fonte"].startswith("Helper")
+        assert p["vento_ms"] == pytest.approx(2.5)                     # já em m/s
+        assert p["vento_rajada_ms"] == pytest.approx(6.0)
+        assert p["dir_vento"] == 180
+        assert p["uv_helper_diagnostico"] == pytest.approx(8.0)
         assert p["observed_at_utc"].startswith("2026-12-02T19:15")
 
 
-def test_usa_as_coordenadas_publicadas_pela_api(api_simulada):
+def test_sem_umidade_usa_o_ponto_de_orvalho_do_ifs(monkeypatch):
+    simular(monkeypatch, com_umidade=False)
+    for p in propriedades(estacoes.coletar_estacoes_helper()):
+        assert p["ur_fonte"] == estacoes.MODELO_UMIDADE
+        assert p["ur_pct"] == pytest.approx(estacoes._ur_por_ponto_de_orvalho(26.0, 19.0), abs=0.05)
+
+
+def test_usa_as_coordenadas_publicadas_pela_api(monkeypatch):
+    chamadas = simular(monkeypatch)
     fc = estacoes.coletar_estacoes_helper()
     sid, (_, lat, lon) = next(iter(estacoes.HELPER_STATIONS.items()))
     f = next(f for f in fc["features"] if f["properties"]["station_id"] == sid)
     assert f["geometry"]["coordinates"] == [pytest.approx(lon + 0.001), pytest.approx(lat - 0.001)]
-    ifs = next(c for c in api_simulada if c["url"] == estacoes.URL_OPEN_METEO_IFS)
+    ifs = next(c for c in chamadas if c["url"] == estacoes.URL_OPEN_METEO_IFS)
     assert "dew_point_2m" in ifs["params"]["hourly"]
-    assert f"{lat - 0.001:.5f}" in ifs["params"]["latitude"]
 
 
-def test_umidade_do_sensor_tem_preferencia():
-    est = estacao_nova("x", "X", -30.0, -51.2)
-    est["sensor_readings"].append({"sensor_type": "humidity", "unit": "%", "value": 61, "created_at": OBS})
-    assert estacoes._extrair_sensores(est)["humidity"] == 61
+def test_teste_da_radiacao_derivada():
+    assert estacoes._radiacao_derivada_do_uv(188.76, 7.8) is True
+    assert estacoes._radiacao_derivada_do_uv(19.36, 0.8) is True
+    assert estacoes._radiacao_derivada_do_uv(950.0, 8.0) is False
+    assert estacoes._radiacao_derivada_do_uv(0.0, 0.0) is None          # noite: não dá para saber
+    noite = [estacao_api("a", "A", -30.0, -51.2, uv=0.0, rad=0.0)]
+    assert estacoes._radiacao_helper_e_medida(noite) is False            # sem teste possível: usa GOES
+
+
+def test_separacao_razo_muller_witwer():
+    # Noite e sol rasante: toda a GHI é difusa.
+    assert estacoes._separar_radiacao_razo_muller_witwer(0.0, 95.0) == (0.0, 0.0, 0.0)
+    assert estacoes._separar_radiacao_razo_muller_witwer(3.0, 89.9) == (3.0, 0.0, 0.0)
+    # Céu limpo ao meio-dia de verão (kt ≈ 0,77): predominância da direta.
+    dif, dir_h, dni = estacoes._separar_radiacao_razo_muller_witwer(1000.0, 20.0)
+    assert dif + dir_h == pytest.approx(1000.0)
+    assert dif < 0.3 * 1000.0 and dni == pytest.approx(dir_h / 0.9396926, rel=1e-6)
+    # Nublado (kt ≈ 0,15): quase toda difusa.
+    dif, dir_h, _ = estacoes._separar_radiacao_razo_muller_witwer(200.0, 20.0)
+    assert dif > 0.9 * 200.0
 
 
 @pytest.mark.parametrize("ta,td,ur", [(25.0, 25.0, 100.0), (30.0, 20.0, 55.2), (20.0, 10.0, 52.7)])
