@@ -105,5 +105,22 @@ def test_texto_do_whatsapp_tem_tabela_alinhada_e_sem_travessao():
 def test_grava_todos_os_formatos(tmp_path):
     prev = previsao_sintetica({"2026-12-02": perfil(picos={12: 35}), "2026-12-03": perfil(), "2026-12-04": perfil()})
     arquivos = mensagem.gravar_tudo(mensagem.montar_resumo(prev, date(2026, 12, 2)), tmp_path)
-    assert {p.name for p in arquivos.values()} == {"whatsapp.txt", "mensagem.md", "mensagem.json", "index.html", "mensagem.png"}
+    assert {p.name for p in arquivos.values()} == {"mensagem_calor_2026-12-02.pdf", "whatsapp.txt", "mensagem.md",
+                                                  "mensagem.json", "index.html", "mensagem.png"}
     assert all(p.stat().st_size > 0 for p in arquivos.values())
+    assert arquivos["pdf"].read_bytes().startswith(b"%PDF")
+
+
+def test_pdf_com_senha_sai_criptografado(tmp_path):
+    prev = previsao_sintetica({"2026-12-02": perfil(picos={12: 35}), "2026-12-03": perfil(), "2026-12-04": perfil()})
+    resumo = mensagem.montar_resumo(prev, date(2026, 12, 2))
+    aberto = mensagem.gravar_tudo(resumo, tmp_path / "a", formatos=("pdf",))["pdf"].read_bytes()
+    fechado = mensagem.gravar_tudo(resumo, tmp_path / "b", formatos=("pdf",), senha="teste")["pdf"].read_bytes()
+    assert b"/Encrypt" not in aberto
+    assert b"/Encrypt" in fechado and b"/V 5" in fechado          # AES-256
+
+
+def test_formato_desconhecido_e_recusado(tmp_path):
+    prev = previsao_sintetica({"2026-12-02": perfil(), "2026-12-03": perfil(), "2026-12-04": perfil()})
+    with pytest.raises(ValueError):
+        mensagem.gravar_tudo(mensagem.montar_resumo(prev, date(2026, 12, 2)), tmp_path, formatos=("docx",))
