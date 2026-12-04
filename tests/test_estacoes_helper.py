@@ -289,3 +289,34 @@ def test_coordenadas_fora_de_porto_alegre_sao_ignoradas():
     assert estacoes._coordenadas_estacao(
         {"latitude": "-30.05", "longitude": "-51.18"}, (-30.1, -51.2)
     ) == (-30.05, -51.18)
+
+
+def test_interpolacao_vento_gfs_10m_quando_presente():
+    resp = serie_gfs()
+    n_pontos = len(resp["hourly"]["time"])
+    resp["hourly"]["wind_speed_10m"] = [
+        4.0 + i for i in range(n_pontos)
+    ]
+    instante = datetime.fromisoformat(OBS.replace("Z", "+00:00"))
+    dados = estacoes._selecionar_dados_gfs(resp, instante)
+    assert dados["wind_10m_ms"] is not None
+    assert 4.0 <= dados["wind_10m_ms"] <= 4.0 + n_pontos
+
+
+def test_vento_gfs_10m_tem_prioridade_sobre_vento_helper(monkeypatch):
+    simular(monkeypatch)
+    gfs_orig = estacoes._coletar_dados_gfs
+
+    def gfs_com_vento(*args, **kwargs):
+        dados = gfs_orig(*args, **kwargs)
+        for loc in dados.values():
+            n = len(loc["hourly"]["time"])
+            loc["hourly"]["wind_speed_10m"] = [7.5] * n
+        return dados
+
+    monkeypatch.setattr(estacoes, "_coletar_dados_gfs", gfs_com_vento)
+    fc = estacoes.coletar_estacoes_helper()
+    for p in propriedades(fc):
+        assert p["vento_gfs_10m_ms"] == pytest.approx(7.5)
+        assert p["vento_10m_ms"] == pytest.approx(7.5)
+        assert p["vento_fonte"] == estacoes.MODELO_VENTO
