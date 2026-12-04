@@ -1,29 +1,24 @@
 """Coleta das 10 estações Helper de Porto Alegre e cálculo de Tmrt/UTCI.
 
-A Helper fornece temperatura, umidade, vento médio, rajada, chuva e UV.
-O campo solar_radiation é mantido apenas para auditoria: os testes realizados
-em 03/12/2026 mostraram solar_radiation = uv_index * 24,2 nas dez estações,
-com o mesmo sensor_id e o mesmo horário. Portanto, ele NÃO é usado como GHI.
+A Helper fornece temperatura, umidade (com fallback pelo ponto de orvalho do
+GFS) e variáveis de auditoria (vento médio a 6 m, rajada, direção, chuva, UV e
+solar_radiation). Os testes de 03/12/2026 mostraram solar_radiation = uv_index
+* 24,2 nas dez estações; portanto, esse campo NÃO é usado como GHI.
 
-A radiação de onda curta e a cobertura de nuvens usadas na Tmrt vêm do NOAA
-GFS por meio da API GFS do Open-Meteo. São solicitadas as variáveis horárias
-instantâneas shortwave_radiation_instant, direct_radiation_instant,
-diffuse_radiation_instant e direct_normal_irradiance_instant, além de
-cloud_cover e dew_point_2m.
+A radiação de onda curta, a cobertura de nuvens e a velocidade do vento a 10 m
+usadas na Tmrt e na UTCI vêm do NOAA GFS por meio da API GFS do Open-Meteo
+(com wind_speed_unit=ms). São solicitadas as variáveis horárias:
+shortwave_radiation_instant, diffuse_radiation_instant, cloud_cover,
+dew_point_2m e wind_speed_10m.
 
-As variáveis instantâneas são interpoladas linearmente para o timestamp real
-da observação Helper. Isso evita o erro de associar uma leitura, por exemplo,
-às 15:37, à média de radiação da hora anterior ou a um valor de outra hora.
-A API também oferece shortwave_radiation sem o sufixo _instant, mas essa
-variável é a média da hora precedente; por isso ela não é usada neste código.
+Todas as variáveis do GFS são interpoladas linearmente para o timestamp real
+da observação Helper (_parse_ts, baseado em temperatura e umidade). Como
+wind_speed_10m do GFS já está na altura de referência de 10 m exigida pela
+UTCI (Bröde et al., 2012), não se aplica correção logarítmica sobre ele; apenas
+se garante o domínio operacional [0,5; 17,0] m/s antes do polinômio da UTCI.
 
-A Tmrt continua sendo calculada por indices.tmrt_era5, com GFS para as
-componentes de onda curta e cloud_cover do próprio GFS para a correção de onda
-longa. Se a umidade da Helper estiver ausente, ela é estimada pelo ponto de
-orvalho dew_point_2m do mesmo GFS e pela temperatura observada.
-
-O vento médio medido a 6 m é convertido para 10 m pelo perfil logarítmico.
-A UTCI utiliza o vento limitado ao domínio operacional [0,5; 17,0] m/s.
+O vento medido pela Helper a 6 m (e seu equivalente extrapolado para 10 m) é
+mantido nos metadados do GeoJSON exclusivamente para auditoria e comparação.
 """
 from __future__ import annotations
 
@@ -84,8 +79,6 @@ UV_MINIMO_TESTE_DERIVADA = 0.5
 # a fonte meteorológica usada por este endpoint é o NOAA GFS global.
 URL_OPEN_METEO_GFS = "https://api.open-meteo.com/v1/gfs"
 
-# Recupera horas anteriores e futuras para sempre obter os dois pontos que
-# enquadram o horário real da leitura Helper, mesmo em sensores com atraso.
 GFS_PAST_HOURS = 48
 GFS_FORECAST_HOURS = 24
 GFS_INTERVALO_MAXIMO_INTERPOLACAO_MIN = 90.0
@@ -94,6 +87,9 @@ MODELO_RADIACAO = "NOAA GFS global via Open-Meteo GFS Forecast API"
 MODELO_COBERTURA_NUVENS = (
     "NOAA GFS global via Open-Meteo GFS Forecast API (cloud_cover)"
 )
+MODELO_VENTO = (
+    "NOAA GFS global via Open-Meteo GFS Forecast API (wind_speed_10m)"
+)
 MODELO_UMIDADE = (
     "Estimada: ponto de orvalho NOAA GFS + temperatura observada pela Helper"
 )
@@ -101,7 +97,7 @@ MODELO_UMIDADE = (
 RESOLUCAO_RADIACAO_MIN = 60
 
 ALTURA_REFERENCIA_UTCI_M = 10.0
-ALTURA_ANEMOMETRO_M = 6.0
+ALTURA_ANEMOMETRO_HELPER_M = 6.0
 RUGOSIDADE_Z0_M = 0.01
 
 UTCI_V_MIN_MS = 0.5
@@ -115,10 +111,6 @@ LIMITES_POA = (-30.30, -29.90, -51.35, -51.00)
 # ============================================================
 # ESTAÇÕES HELPER DE PORTO ALEGRE
 # ============================================================
-
-# Coordenadas estimadas a partir dos marcadores do mapa PoaClima. Desde a rota
-# nova, a API publica latitude e longitude de cada estação, que têm preferência;
-# estes valores ficam como reserva (ver _coordenadas_estacao).
 
 HELPER_STATIONS: dict[str, tuple[str, float, float]] = {
     "b8aa5051-0375-48fb-8f77-0e7ee1a46b38":
@@ -208,11 +200,11 @@ def _parse_ts(
     agora_utc: datetime,
 ) -> datetime | None:
     """
-    Obtém o horário real das observações meteorológicas.
+    Obtém o horário real das observações meteorológicas usadas na UTCI.
 
-    Utiliza a leitura essencial mais antiga entre temperatura,
-    umidade e velocidade do vento como timestamp de referência para
-    interpolar os campos instantâneos do GFS.
+    Como o vento agora vem do GFS, utiliza a leitura essencial mais antiga
+    entre temperatura e umidade (com wind_speed apenas como reserva caso as
+    primeiras não tragam carimbo temporal individual).
     """
     leituras_ts = _ts_leituras_essenciais(est)
     if leituras_ts is not None:
@@ -242,7 +234,7 @@ def _parse_ts(
 
 
 def _ts_leituras_essenciais(est: dict[str, Any]) -> datetime | None:
-    """Horário mais antigo entre as leituras essenciais da estação."""
+    """Horário mais antigo entre temperatura e umidade da estação."""
     leituras = (
         est.get("readings")
         or est.get("sensor_readings")
@@ -250,15 +242,15 @@ def _ts_leituras_essenciais(est: dict[str, Any]) -> datetime | None:
         or []
     )
 
-    timestamps: list[datetime] = []
-    essenciais = {"temperature", "humidity", "wind_speed"}
+    timestamps_tu: list[datetime] = []
+    timestamps_reserva: list[datetime] = []
+    essenciais = {"temperature", "humidity"}
 
     if isinstance(leituras, list):
         for leitura in leituras:
             if not isinstance(leitura, dict):
                 continue
-            if leitura.get("sensor_type") not in essenciais:
-                continue
+            tipo = leitura.get("sensor_type")
             raw = leitura.get("created_at") or leitura.get("timestamp")
             if not raw:
                 continue
@@ -268,11 +260,20 @@ def _ts_leituras_essenciais(est: dict[str, Any]) -> datetime | None:
                 )
                 if dt.tzinfo is None:
                     dt = dt.replace(tzinfo=timezone.utc)
-                timestamps.append(dt.astimezone(timezone.utc))
+                dt_utc = dt.astimezone(timezone.utc)
             except (TypeError, ValueError):
                 continue
 
-    return min(timestamps) if timestamps else None
+            if tipo in essenciais:
+                timestamps_tu.append(dt_utc)
+            elif tipo == "wind_speed":
+                timestamps_reserva.append(dt_utc)
+
+    if timestamps_tu:
+        return min(timestamps_tu)
+    if timestamps_reserva:
+        return min(timestamps_reserva)
+    return None
 
 
 # ============================================================
@@ -300,7 +301,6 @@ def _extrair_sensores(est: dict[str, Any]) -> dict[str, Any]:
             )
             valor = leitura.get("value", leitura.get("valor"))
 
-            # A rota nova publica o vento em km/h; o cálculo usa m/s.
             unidade = str(
                 leitura.get("unit") or ""
             ).strip().lower().replace(" ", "")
@@ -327,7 +327,7 @@ def _extrair_sensores(est: dict[str, Any]) -> dict[str, Any]:
 
 
 # ============================================================
-# FUNÇÕES AUXILIARES DE RADIAÇÃO GFS E INTERPOLAÇÃO TEMPORAL
+# FUNÇÕES AUXILIARES GFS E INTERPOLAÇÃO TEMPORAL
 # ============================================================
 
 def _ur_por_ponto_de_orvalho(ta: float, td: float) -> float:
@@ -336,6 +336,18 @@ def _ur_por_ponto_de_orvalho(ta: float, td: float) -> float:
         return 6.1094 * math.exp(17.625 * t / (t + 243.04))
 
     return float(np.clip(100.0 * es(td) / es(ta), 1.0, 100.0))
+
+
+def _ajustar_vento_helper_10m(vento_6m: float | None) -> float | None:
+    """Ajuste logarítmico (6 m -> 10 m) apenas para auditoria comparativa."""
+    if vento_6m is None or ALTURA_ANEMOMETRO_HELPER_M <= RUGOSIDADE_Z0_M:
+        return None
+    if ALTURA_ANEMOMETRO_HELPER_M == ALTURA_REFERENCIA_UTCI_M:
+        return vento_6m
+    return float(vento_6m) * (
+        math.log(ALTURA_REFERENCIA_UTCI_M / RUGOSIDADE_Z0_M)
+        / math.log(ALTURA_ANEMOMETRO_HELPER_M / RUGOSIDADE_Z0_M)
+    )
 
 
 def _coordenadas_estacao(
@@ -356,6 +368,7 @@ def _coordenadas_estacao(
         return lat, lon
 
     return padrao
+
 
 def _parse_tempo_utc(valor: Any) -> pd.Timestamp:
     return _as_utc_timestamp(valor)
@@ -390,7 +403,7 @@ def _coletar_dados_gfs(
     timeout: int = 45,
     coordenadas: dict[str, tuple[float, float]] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Obtém radiação instantânea, nebulosidade e ponto de orvalho do GFS."""
+    """Obtém radiação instantânea, nuvens, ponto de orvalho e vento a 10 m do GFS."""
     ids = list(HELPER_STATIONS)
     coordenadas = coordenadas or {
         sid: (HELPER_STATIONS[sid][1], HELPER_STATIONS[sid][2])
@@ -403,15 +416,15 @@ def _coletar_dados_gfs(
     params = {
         "latitude": ",".join(f"{v:.5f}" for v in latitudes),
         "longitude": ",".join(f"{v:.5f}" for v in longitudes),
-        # No GFS, GHI e DHI são campos nativos. A radiação direta
-        # horizontal e a DNI são derivadas abaixo por balanço radiativo
-        # e geometria solar, evitando depender de campos derivados extras.
         "hourly": ",".join((
             "shortwave_radiation_instant",
             "diffuse_radiation_instant",
             "cloud_cover",
             "dew_point_2m",
+            "wind_speed_10m",
         )),
+        # Garante retorno de wind_speed_10m em m/s (padrão da API é km/h).
+        "wind_speed_unit": "ms",
         "timezone": "UTC",
         "past_hours": GFS_PAST_HOURS,
         "forecast_hours": GFS_FORECAST_HOURS,
@@ -432,8 +445,6 @@ def _coletar_dados_gfs(
         len(ids),
         "NOAA GFS/Open-Meteo",
     )
-    # Falha cedo e com mensagem explícita se a API retornar estrutura sem
-    # a série horária necessária. Evita esconder o erro em todas as estações.
     for indice, local in enumerate(locais):
         hourly = local.get("hourly") or {}
         tempos = hourly.get("time") or []
@@ -447,6 +458,7 @@ def _coletar_dados_gfs(
                 "shortwave_radiation_instant",
                 "diffuse_radiation_instant",
                 "cloud_cover",
+                "wind_speed_10m",
             ) if nome not in hourly
         ]
         if faltantes:
@@ -462,11 +474,7 @@ def _interpolar_variavel_gfs(
     variavel: str,
     instante_alvo: datetime | pd.Timestamp,
 ) -> dict[str, Any]:
-    """Interpola uma variável instantânea GFS para o instante Helper.
-
-    Só interpola entre dois horários que contenham o instante solicitado.
-    Não extrapola antes do primeiro nem depois do último ponto da API.
-    """
+    """Interpola uma variável horária do GFS para o instante Helper."""
     hourly = resposta.get("hourly") or {}
     tempos_raw = hourly.get("time") or []
     valores_raw = hourly.get(variavel)
@@ -486,7 +494,6 @@ def _interpolar_variavel_gfs(
     pos = int(np.searchsorted(segundos, alvo, side="left"))
     tolerancia_seg = 1.0
 
-    # Caso o timestamp Helper coincida com um horário GFS.
     if pos < len(segundos) and abs(segundos[pos] - alvo) <= tolerancia_seg:
         valor = _num(valores_raw[pos])
         if valor is None:
@@ -531,17 +538,11 @@ def _interpolar_variavel_gfs(
     }
 
 
-def _selecionar_radiacao_gfs(
+def _selecionar_dados_gfs(
     resposta: dict[str, Any],
     instante_obs: datetime,
 ) -> dict[str, Any]:
-    """Interpola GHI, DHI, nebulosidade e ponto de orvalho no horário Helper.
-
-    GFS fornece GHI e DHI. A direta horizontal é GHI - DHI e a DNI é
-    calculada depois, com o ângulo zenital do mesmo instante. Assim, não
-    dependemos dos campos derivados direct_radiation_instant e
-    direct_normal_irradiance_instant da API.
-    """
+    """Interpola GHI, DHI, nebulosidade, vento a 10 m e ponto de orvalho do GFS."""
     interp_ghi = _interpolar_variavel_gfs(
         resposta, "shortwave_radiation_instant", instante_obs
     )
@@ -551,8 +552,10 @@ def _selecionar_radiacao_gfs(
     interp_cloud = _interpolar_variavel_gfs(
         resposta, "cloud_cover", instante_obs
     )
+    interp_wind = _interpolar_variavel_gfs(
+        resposta, "wind_speed_10m", instante_obs
+    )
 
-    # Ponto de orvalho só é indispensável quando falta umidade na Helper.
     try:
         dew_point = _interpolar_variavel_gfs(
             resposta, "dew_point_2m", instante_obs
@@ -563,6 +566,7 @@ def _selecionar_radiacao_gfs(
     ghi = float(interp_ghi["value"])
     dhi_bruto = float(interp_dhi["value"])
     cloud_cover = float(interp_cloud["value"])
+    wind_10m = float(interp_wind["value"])
 
     if not math.isfinite(ghi) or not 0.0 <= ghi <= 1600.0:
         raise ValueError(f"GHI GFS fora da faixa física: {ghi!r} W/m².")
@@ -570,8 +574,9 @@ def _selecionar_radiacao_gfs(
         raise ValueError(f"DHI GFS fora da faixa física: {dhi_bruto!r} W/m².")
     if not 0.0 <= cloud_cover <= 100.0:
         raise ValueError("cloud_cover GFS fora da faixa física de 0 a 100%.")
+    if not math.isfinite(wind_10m) or not 0.0 <= wind_10m <= 75.0:
+        raise ValueError(f"wind_speed_10m GFS fora da faixa física: {wind_10m!r} m/s.")
 
-    # Limita pequenas inconsistências numéricas: DHI nunca pode exceder GHI.
     ghi = max(0.0, ghi)
     dhi = min(max(0.0, dhi_bruto), ghi)
     dir_h = max(0.0, ghi - dhi)
@@ -581,9 +586,7 @@ def _selecionar_radiacao_gfs(
         dhi = 0.0
         dir_h = 0.0
 
-    # Registra a janela temporal usada por cada variável efetivamente
-    # necessária. O timestamp final é o instante real da observação Helper.
-    itens = [interp_ghi, interp_dhi, interp_cloud]
+    itens = [interp_ghi, interp_dhi, interp_cloud, interp_wind]
     if dew_point is not None:
         itens.append(dew_point)
     tempos_ref = [item["time_start"] for item in itens]
@@ -599,9 +602,9 @@ def _selecionar_radiacao_gfs(
         "ghi_wm2": ghi,
         "direta_h_wm2": dir_h,
         "dhi_wm2": dhi,
-        # DNI é calculada após conhecer o zênite solar do timestamp Helper.
         "dni_wm2": None,
         "cloud_cover_pct": cloud_cover,
+        "wind_10m_ms": wind_10m,
         "dew_point_c": (
             float(dew_point["value"]) if dew_point is not None else None
         ),
@@ -653,41 +656,10 @@ def _radiacao_derivada_do_uv_estacao(est: dict[str, Any]) -> bool | None:
     )
 
 
-# Função de compatibilidade/auditoria. Não decide a fonte radiativa usada:
-# a Tmrt desta versão utiliza sempre GFS, independentemente do campo Helper.
 def _radiacao_helper_e_medida(estacoes: list[dict[str, Any]]) -> bool:
     testes = [_radiacao_derivada_do_uv_estacao(est) for est in estacoes]
     testes_validos = [teste for teste in testes if teste is not None]
     return bool(testes_validos) and not any(teste is True for teste in testes_validos)
-
-
-def _separar_radiacao_razo_muller_witwer(
-    ghi: float,
-    zenite: float,
-) -> tuple[float, float, float]:
-    """Compatibilidade com análises antigas; não é usado na rotina GFS.
-
-    Retorna (DHI, direta horizontal, DNI) a partir de GHI e zênite.
-    """
-    ghi = max(0.0, float(ghi))
-    cos_zen = math.cos(math.radians(float(zenite)))
-    if ghi <= 1.0 or cos_zen <= (5.0 / 1367.7):
-        return ghi, 0.0, 0.0
-    # A decomposição empírica antiga é mantida somente para testes/histórico.
-    # O pipeline atual usa o DHI diretamente fornecido pelo GFS.
-    constante_solar = 1367.7
-    exrad = max(cos_zen * constante_solar, 1.0)
-    kt = ghi / exrad
-    aoi = math.acos(max(-1.0, min(1.0, cos_zen)))
-    kd = (
-        1.58 * kt + 0.991 * aoi - 5.084 * kt ** 2 - 2.11 * kt * aoi
-        - 1.16 * aoi ** 2 + 2.918 * kt ** 3 + 1.307 * kt ** 2 * aoi
-        + 0.762 * kt * aoi ** 2 + 0.432 * aoi ** 3 + 0.718
-    )
-    dhi = min(max(kd * ghi, 0.0), ghi)
-    dir_h = ghi - dhi
-    dni = dir_h / max(cos_zen, math.cos(math.radians(87.0)))
-    return dhi, dir_h, dni
 
 
 def _preparar_vento_utci(v_10: float) -> tuple[float, bool]:
@@ -702,7 +674,7 @@ def _preparar_vento_utci(v_10: float) -> tuple[float, bool]:
 # ============================================================
 
 def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
-    """Coleta Helper e calcula Tmrt/UTCI com radiação GFS sincronizada no tempo."""
+    """Coleta Helper e calcula Tmrt/UTCI com radiação e vento 10 m do GFS."""
     agora_utc = datetime.now(timezone.utc)
 
     # --------------------------------------------------------
@@ -765,7 +737,6 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
         "cadastradas foram encontradas no contrato de Porto Alegre."
     )
 
-    # Coordenadas publicadas pela API têm preferência sobre as coordenadas reserva.
     coordenadas = {
         sid: _coordenadas_estacao(
             por_id.get(sid) or {},
@@ -775,7 +746,7 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
     }
 
     # --------------------------------------------------------
-    # 3. UMA CONSULTA GFS PARA RADIAÇÃO, NUVENS E PONTO DE ORVALHO
+    # 3. CONSULTA ÚNICA AO GFS (RADIAÇÃO, NUVENS, TD E VENTO 10M)
     # --------------------------------------------------------
     try:
         gfs_por_id = _coletar_dados_gfs(
@@ -783,7 +754,7 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
             coordenadas=coordenadas,
         )
         erro_gfs = None
-        print("[GFS] Dados horários instantâneos recebidos para as estações.")
+        print("[GFS] Radiação, nuvens, ponto de orvalho e vento 10 m recebidos.")
     except Exception as erro:
         gfs_por_id = {}
         erro_gfs = str(erro)
@@ -802,7 +773,13 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
 
         ta = _num(sens.get("temperature"))
         ur = _num(sens.get("humidity"))
-        vento = _num(sens.get("wind_speed"))
+
+        # Vento Helper mantido para exibição e auditoria comparativa.
+        vento_helper_6m = _num(sens.get("wind_speed"))
+        if vento_helper_6m is not None and not (0.0 <= vento_helper_6m <= 75.0):
+            vento_helper_6m = None
+        vento_helper_10m = _ajustar_vento_helper_10m(vento_helper_6m)
+
         rajada = _num(sens.get("wind_burst"))
         if rajada is not None and not (0.0 <= rajada <= 100.0):
             rajada = None
@@ -815,26 +792,23 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
             _radiacao_derivada_do_uv_estacao(est) if est else None
         )
 
-        # Timestamp de referência: leitura essencial mais antiga entre
-        # temperatura, umidade e vento, para não associar radiação posterior
-        # a nenhuma dessas observações.
         dt_obs = _parse_ts(est, agora_utc)
 
-        rad = None
+        gfs = None
         erro_gfs_estacao = None
         if dt_obs is not None and sid in gfs_por_id:
             try:
-                rad = _selecionar_radiacao_gfs(gfs_por_id[sid], dt_obs)
+                gfs = _selecionar_dados_gfs(gfs_por_id[sid], dt_obs)
             except Exception as erro:
                 erro_gfs_estacao = str(erro)
 
         fonte_ur = "Helper (sensor da estação)" if ur is not None else None
-        td_gfs = rad.get("dew_point_c") if rad else None
+        td_gfs = gfs.get("dew_point_c") if gfs else None
         if ur is None and ta is not None and td_gfs is not None:
             ur = round(_ur_por_ponto_de_orvalho(ta, td_gfs), 1)
             fonte_ur = MODELO_UMIDADE
 
-        v_10 = None
+        v_10_gfs = None
         v_10_utci_limitado = None
         ghi = None
         dni = None
@@ -849,51 +823,51 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
         detalhe_erro = None
         fonte_radiacao = None
         fonte_nuvens = None
+        fonte_vento = None
 
         # ----------------------------------------------------
         # 5. VALIDAÇÃO DOS DADOS METEOROLÓGICOS
         # ----------------------------------------------------
-        if est and None not in (ta, ur, vento) and dt_obs is not None:
-            if not (
-                -50.0 <= ta <= 60.0
-                and 0.0 <= ur <= 100.0
-                and 0.0 <= vento <= 75.0
-            ):
+        if est and None not in (ta, ur) and dt_obs is not None:
+            if not (-50.0 <= ta <= 60.0 and 0.0 <= ur <= 100.0):
                 status = "Leitura Helper fora da faixa física"
-            elif rad is None:
-                status = "Radiação/variáveis GFS indisponíveis para o horário Helper"
+            elif gfs is None:
+                status = "Radiação/vento GFS indisponíveis para o horário Helper"
                 detalhe_erro = (erro_gfs_estacao or erro_gfs or "Sem dados GFS")[:240]
             else:
                 try:
                     # ----------------------------------------
-                    # 6. RADIAÇÃO GFS NO INSTANTE DA LEITURA HELPER
+                    # 6. RADIAÇÃO, NUVENS E VENTO 10m DO GFS
                     # ----------------------------------------
-                    ghi = rad["ghi_wm2"]
-                    dir_h = rad["direta_h_wm2"]
-                    dhi = rad["dhi_wm2"]
-                    nuvens = rad["cloud_cover_pct"]
+                    ghi = gfs["ghi_wm2"]
+                    dir_h = gfs["direta_h_wm2"]
+                    dhi = gfs["dhi_wm2"]
+                    nuvens = gfs["cloud_cover_pct"]
+                    v_10_gfs = gfs["wind_10m_ms"]
+
                     fonte_radiacao = MODELO_RADIACAO
                     fonte_nuvens = MODELO_COBERTURA_NUVENS
+                    fonte_vento = MODELO_VENTO
 
                     # ----------------------------------------
                     # 7. ÂNGULO ZENITAL NO MESMO INSTANTE
                     # ----------------------------------------
-                    instante_solar = pd.DatetimeIndex([rad["valid_time"]])
+                    instante_solar = pd.DatetimeIndex([gfs["valid_time"]])
                     zen = float(
                         np.asarray(
                             indices.zenite_solar(instante_solar, lat, lon)
                         ).reshape(-1)[0]
                     )
 
-                    # DNI = direta horizontal / cos(zênite), com limite
-                    # de 87° para evitar singularidade em sol muito rasante.
                     if ghi <= 1.0 or zen >= 90.0:
                         dni = 0.0
                     else:
                         cos_zen = math.cos(math.radians(zen))
                         dni = dir_h / max(cos_zen, math.cos(math.radians(87.0)))
                     if not math.isfinite(dni) or dni < 0.0 or dni > 1800.0:
-                        raise ValueError(f"DNI derivada do GFS fora da faixa física: {dni!r} W/m².")
+                        raise ValueError(
+                            f"DNI derivada do GFS fora da faixa física: {dni!r} W/m²."
+                        )
 
                     # ----------------------------------------
                     # 8. TEMPERATURA MÉDIA RADIANTE (TMRT)
@@ -913,24 +887,10 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
                     )
 
                     # ----------------------------------------
-                    # 9. VELOCIDADE DO VENTO A 10 m E DOMÍNIO UTCI
+                    # 9. DOMÍNIO OPERACIONAL DO VENTO E UTCI
                     # ----------------------------------------
-                    v_10 = float(vento)
-                    if ALTURA_ANEMOMETRO_M != ALTURA_REFERENCIA_UTCI_M:
-                        if ALTURA_ANEMOMETRO_M <= RUGOSIDADE_Z0_M:
-                            raise ValueError(
-                                "Altura do anemômetro incompatível com z0."
-                            )
-                        v_10 *= (
-                            math.log(ALTURA_REFERENCIA_UTCI_M / RUGOSIDADE_Z0_M)
-                            / math.log(ALTURA_ANEMOMETRO_M / RUGOSIDADE_Z0_M)
-                        )
+                    v_10_utci, v_10_utci_limitado = _preparar_vento_utci(v_10_gfs)
 
-                    v_10_utci, v_10_utci_limitado = _preparar_vento_utci(v_10)
-
-                    # ----------------------------------------
-                    # 10. CÁLCULO DA UTCI
-                    # ----------------------------------------
                     if not (UTCI_TA_MIN_C <= ta <= UTCI_TA_MAX_C):
                         raise ValueError(
                             f"Temperatura {ta:.1f} °C fora do domínio "
@@ -944,8 +904,8 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
                     )
 
                     status = (
-                        "Calculado (Helper + NOAA GFS interpolado no horário "
-                        "da observação + Tmrt ERA5-HEAT + UTCI"
+                        "Calculado (Helper Ta/UR + NOAA GFS radiação/vento 10m "
+                        "interpolados no horário da observação + Tmrt ERA5-HEAT + UTCI"
                         + (
                             "; umidade estimada pelo NOAA GFS)"
                             if fonte_ur == MODELO_UMIDADE else ")"
@@ -970,16 +930,26 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
             "ponto_orvalho_gfs_c": (
                 round(td_gfs, 2) if td_gfs is not None else None
             ),
-            "vento_ms": vento,
-            "vento_10m_ms": round(v_10, 3) if v_10 is not None else None,
+            # Vento efetivamente utilizado no cálculo da UTCI (GFS 10 m).
+            "vento_fonte": fonte_vento,
+            "modelo_vento": MODELO_VENTO,
+            "vento_10m_ms": (
+                round(v_10_gfs, 3) if v_10_gfs is not None else None
+            ),
             "vento_10m_utci_limitado": v_10_utci_limitado,
-            "altura_anemometro_m": ALTURA_ANEMOMETRO_M,
+            # Leituras locais da estação Helper mantidas para auditoria.
+            "vento_ms": vento_helper_6m,
+            "vento_helper_6m_ms": vento_helper_6m,
+            "vento_helper_10m_ms": (
+                round(vento_helper_10m, 3)
+                if vento_helper_10m is not None else None
+            ),
+            "altura_anemometro_m": ALTURA_ANEMOMETRO_HELPER_M,
             "altura_referencia_utci_m": ALTURA_REFERENCIA_UTCI_M,
             "rugosidade_z0_m": RUGOSIDADE_Z0_M,
             "vento_rajada_ms": rajada,
             "dir_vento": dir_v,
             "uv_helper_diagnostico": uv,
-            # O campo Helper fica disponível para auditoria, não para Tmrt.
             "ghi_helper_wm2": ghi_helper,
             "radiacao_helper_derivada_uv": ghi_helper_derivada,
             "fonte_radiacao": fonte_radiacao,
@@ -996,25 +966,24 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
             "zenite_graus": round(zen, 2) if zen is not None else None,
             "modelo_radiacao": MODELO_RADIACAO,
             "modelo_cobertura_nuvens": MODELO_COBERTURA_NUVENS,
-            # O GFS foi interpolado exatamente para observed_at_utc.
             "rad_timestamp_utc": (
-                rad["valid_time"].isoformat() if rad else None
+                gfs["valid_time"].isoformat() if gfs else None
             ),
-            "rad_age_minutes": rad["age_minutes"] if rad else None,
+            "rad_age_minutes": gfs["age_minutes"] if gfs else None,
             "rad_temporal_resolution_minutes": RESOLUCAO_RADIACAO_MIN,
-            "rad_interpolado_no_horario_observacao": bool(rad),
+            "rad_interpolado_no_horario_observacao": bool(gfs),
             "rad_hora_fonte_inicio_utc": (
-                rad["time_start"].isoformat() if rad else None
+                gfs["time_start"].isoformat() if gfs else None
             ),
             "rad_hora_fonte_fim_utc": (
-                rad["time_end"].isoformat() if rad else None
+                gfs["time_end"].isoformat() if gfs else None
             ),
             "rad_fracao_interpolacao": (
-                round(rad["interpolation_fraction"], 4) if rad else None
+                round(gfs["interpolation_fraction"], 4) if gfs else None
             ),
             "rad_metodo_temporal": (
-                "Interpolação linear das variáveis instantâneas horárias GFS "
-                "para o timestamp real da observação Helper"
+                "Interpolação linear das variáveis horárias GFS "
+                "(radiação, nuvens e vento 10m) para o timestamp real Helper"
             ),
             "chuva_mm": chuva,
             "tmrt_c": round(tmrt_val, 1) if tmrt_val is not None else None,
@@ -1040,10 +1009,11 @@ def coletar_estacoes_helper(timeout: int = 45) -> dict[str, Any]:
 
         print(
             f"[HELPER] {nome}: "
-            f"temperatura={ta}; umidade={ur}; vento={vento} m/s; "
+            f"temperatura={ta}; umidade={ur}; "
+            f"vento_helper_6m={vento_helper_6m} m/s; "
+            f"vento_gfs_10m={props['vento_10m_ms']} m/s; "
             f"rajada={rajada} m/s; rad_fonte={fonte_radiacao}; "
             f"GHI={ghi}; horário Helper={props['observed_at_local']}; "
-            f"horário GFS interpolado={props['rad_timestamp_utc']}; "
             f"UTCI={utci_val}; status={status}; "
             f"detalhe_erro={detalhe_erro or erro_gfs_estacao or erro_gfs}"
         )
