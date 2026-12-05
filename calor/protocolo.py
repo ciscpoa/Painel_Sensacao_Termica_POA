@@ -38,7 +38,7 @@ NIVEIS = {
         "quando": "Sensação térmica de 38 °C ou mais por 3 horas ou mais."},
     5: {"nome": "Emergência", "cor_fg": "#581c87", "cor_bg": "#f3e8ff", "acao": "Interdição geral; alerta máximo SMS",
         "publico": ["Suspenda atividades ao ar livre.", "Permaneça em local fresco e siga as orientações da Saúde e da Defesa Civil."],
-        "quando": "Sensação térmica de 48 °C ou mais por 2 horas ou mais, ou calor perigoso por vários dias seguidos."},
+        "quando": "Sensação térmica de 46 °C ou mais por 2 horas ou mais, ou calor perigoso por vários dias seguidos."},
 }
 
 # Apresentação pública do índice ultravioleta, segundo OMS/WMO/UNEP/ICNIRP (2002).
@@ -76,8 +76,8 @@ def nivel_indice_uv(valor) -> dict | None:
 
 
 def nivel_horario(utci: np.ndarray) -> np.ndarray:
-    """Nível de cada hora pela UTCI: 48 / 38 / 34 / 28 °C."""
-    return np.select([utci >= 48.0, utci >= 38.0, utci >= 34.0, utci >= 28.0], [5, 4, 3, 2], default=1)
+    """Nível de cada hora pela UTCI: 46 / 38 / 34 / 28 °C."""
+    return np.select([utci >= 46.0, utci >= 38.0, utci >= 34.0, utci >= 28.0], [5, 4, 3, 2], default=1)
 
 
 def avaliar_dia(dia: pd.DataFrame) -> dict:
@@ -109,8 +109,8 @@ def avaliar_dia(dia: pd.DataFrame) -> dict:
     tipo_n2 = None
 
     if h_n5 > 1:
-        nivel, gatilho = 5, f"UTCI ≥48°C por {h_n5}h (>1h)"
-        motivo = f"Sensação térmica de 48 °C ou mais por {h_n5} horas."
+        nivel, gatilho = 5, f"UTCI ≥46°C por {h_n5}h (>1h)"
+        motivo = f"Sensação térmica de 46 °C ou mais por {h_n5} horas."
     elif h_n4 > 2:
         nivel, gatilho = 4, f"UTCI ≥38°C por {h_n4}h (>2h)"
         motivo = f"Sensação térmica de 38 °C ou mais por {h_n4} horas."
@@ -283,7 +283,7 @@ def estabilidade_publico(ec: dict, gf: dict) -> str:
 
 # Faixas de cor das tabelas técnicas (código original)
 def faixa_bioclimatica(v: float) -> tuple[str, str]:
-    if v >= 48.0: return "#6b21a8", "#ffffff"
+    if v >= 46.0: return "#6b21a8", "#ffffff"
     if v >= 38.0: return "#dc2626", "#ffffff"
     if v >= 34.0: return "#ea580c", "#ffffff"
     if v >= 28.0: return "#facc15", "#111111"
