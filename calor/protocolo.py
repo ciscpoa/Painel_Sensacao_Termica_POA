@@ -387,15 +387,27 @@ def aplicar_regras_multidiarias(
     # - 4 dias em Calor Nível 2+, se o 5º for Calor Nível 2 → Calor Nível 3 (c2 > 4)
     # - 3 dias em Calor Nível 3+, se o 4º for Calor Nível 3 → Calor Nível 4 (c3 > 3)
     # - 3 dias em Calor Nível 4+, se o 4º for Calor Nível 4 → Calor Nível 5 (c4 > 3)
-    # Se no dia seguinte o nível for mais baixo, o contador zera e não há promoção.
+    # Se no dia seguinte o nível for mais baixo que o do dia anterior (desaceleração),
+    # a lógica de acúmulo não se aplica.
+    pre_acumulo = [
+        int(d.get("nivel_pre_acumulo", d["nivel"]))
+        for d in serie
+    ]
+    for i, d in enumerate(serie):
+        d["nivel_pre_acumulo"] = pre_acumulo[i]
+
     c2 = c3 = c4 = 0
     for i in range(n):
-        niv = niveis[i]
+        niv = pre_acumulo[i]
         c2 = c2 + 1 if niv >= 2 else 0
         c3 = c3 + 1 if niv >= 3 else 0
         c4 = c4 + 1 if niv >= 4 else 0
 
         if i < n_hist:
+            continue
+
+        # Em desaceleração térmica (nível menor que o do dia anterior), não aplica acúmulo.
+        if i > 0 and niv < pre_acumulo[i - 1]:
             continue
 
         if niv == 2 and c2 > 4:
@@ -615,6 +627,7 @@ def executar_protocolo_completo(
             dias_salvos[data_d] = {
                 "data": data_d,
                 "nivel": int(d["nivel"]),
+                "nivel_pre_acumulo": int(d.get("nivel_pre_acumulo", d["nivel"])),
                 "gatilho": d["gatilho"],
                 "motivo": d["motivo"],
                 "tmin_noite": float(d["tmin_noite"]),
