@@ -7,42 +7,74 @@ from calor import indices, protocolo
 
 
 def dia(utci_pico=20.0, horas_pico=0, base=20.0, tmin_noite=18.0, data="2026-12-01"):
-    """Dia com UTCI = base e `horas_pico` horas (a partir das 12h) no valor `utci_pico`; madrugada com tmin_noite."""
+    """Dia com UTCI = base e `horas_pico` horas consecutivas (a partir das 12h) em `utci_pico`; madrugada com tmin_noite."""
     tempo = pd.date_range(f"{data} 00:00", periods=24, freq="h", tz="America/Sao_Paulo")
-    utci = np.full(24, base)
+    utci = np.full(24, base, dtype=float)
     utci[12:12 + horas_pico] = utci_pico
-    t2m = np.full(24, 25.0)
+    t2m = np.full(24, 25.0, dtype=float)
     t2m[0:7] = tmin_noite
     return pd.DataFrame({"time": tempo, "UTCI_MME": utci, "T2M_MME": t2m, "WBGT_MME": np.full(24, 24.0)})
 
 
-# Cada nível exige horas acima do limiar: N5 >1 h ≥48 °C; N4 >2 h ≥38 °C; N3 >2 h ≥34 °C.
-# O pico de 37 °C testa o gatilho normal de N3, fora das condições de atenuação para N2.
-@pytest.mark.parametrize("pico,horas,nivel", [(48.5, 2, 5), (48.5, 1, 1), (48.5, 3, 5), (39, 3, 4), (39, 2, 1),
-                                              (37, 3, 3), (35, 2, 1)])
+# Cada nível exige horas consecutivas acima do limiar:
+# Calor Nível 5: ≥2 h ≥46 °C; Calor Nível 4: ≥3 h ≥38 °C; Calor Nível 3: ≥3 h ≥34 °C.
+# O pico de 37 °C testa o gatilho padrão de Calor Nível 3, fora da atenuação para Calor Nível 2.
+@pytest.mark.parametrize(
+    "pico,horas,nivel",
+    [
+        (46.0, 2, 5),
+        (46.0, 1, 1),
+        (46.5, 3, 5),
+        (45.5, 3, 4),
+        (39.0, 3, 4),
+        (39.0, 2, 1),
+        (37.0, 3, 3),
+        (35.0, 2, 1),
+    ],
+)
 def test_niveis_por_horas_de_utci(pico, horas, nivel):
     assert protocolo.avaliar_dia(dia(pico, horas, tmin_noite=18.0))["nivel"] == nivel
 
 
+def test_horas_nao_consecutivas_nao_ativam_gatilho():
+    # 3 horas não consecutivas >= 34 °C (11h, 13h, 15h) não ativam Calor Nível 3
+    df_n3_alt = dia(20.0, 0, tmin_noite=21.0).copy()
+    for h in (11, 13, 15):
+        df_n3_alt.loc[df_n3_alt["time"].dt.hour == h, "UTCI_MME"] = 35.0
+    res_n3 = protocolo.avaliar_dia(df_n3_alt)
+    assert res_n3["horas_n3"] == 3
+    assert res_n3["horas_n3_consec"] == 1
+    assert res_n3["nivel"] == 1
+
+    # 7 horas não consecutivas >= 28 °C (máx. 3 seguidas) não ativam Calor Nível 2
+    df_n2_alt = dia(20.0, 0, tmin_noite=21.0).copy()
+    for h in (9, 10, 11, 13, 14, 15, 17):
+        df_n2_alt.loc[df_n2_alt["time"].dt.hour == h, "UTCI_MME"] = 29.0
+    res_n2 = protocolo.avaliar_dia(df_n2_alt)
+    assert res_n2["horas_n2"] == 7
+    assert res_n2["horas_n2_consec"] == 3
+    assert res_n2["nivel"] == 1
+
+
 def test_atenuacao_de_nivel3_com_madrugada_fria():
-    # Com todas as salvaguardas presentes, o N3 marginal é atenuado para N2.
+    # Com todas as salvaguardas presentes, o Calor Nível 3 marginal é atenuado para Calor Nível 2.
     atenuado = protocolo.avaliar_dia(dia(35.0, 3, tmin_noite=18.0))
     assert atenuado["nivel"] == 2
     assert atenuado["tipo_n2"] == "atenuado_de_n3"
-    assert "N3 atenuado" in atenuado["gatilho"]
+    assert "Calor Nível 3 atenuado" in atenuado["gatilho"]
 
-    # Sem qualquer uma das salvaguardas, o dia permanece em N3.
+    # Sem qualquer uma das salvaguardas, o dia permanece em Calor Nível 3.
     assert protocolo.avaliar_dia(dia(35.0, 3, tmin_noite=18.5))["nivel"] == 3  # madrugada não profunda
     assert protocolo.avaliar_dia(dia(36.5, 3, tmin_noite=18.0))["nivel"] == 3  # pico não marginal
     assert protocolo.avaliar_dia(dia(35.0, 4, tmin_noite=18.0))["nivel"] == 3  # exposição acima de 3 h
 
     ibutg_alto = dia(35.0, 3, tmin_noite=18.0)
     ibutg_alto["WBGT_MME"] = 28.0
-    assert protocolo.avaliar_dia(ibutg_alto)["nivel"] == 2  # o IBUTG não interfere mais na classificação
+    assert protocolo.avaliar_dia(ibutg_alto)["nivel"] == 2  # o IBUTG não interfere na classificação
 
 
 def test_nivel2_noite_quente_e_noite_fresca():
-    calor = dict(utci_pico=33.0, horas_pico=4)  # 4 h ≥32 °C: carga de N2
+    calor = dict(utci_pico=33.0, horas_pico=4)  # 4 h consecutivas >=32 °C: carga de Calor Nível 2
     assert protocolo.avaliar_dia(dia(**calor, tmin_noite=23.0))["nivel"] == 2   # noite quente: N2
     assert protocolo.avaliar_dia(dia(**calor, tmin_noite=21.0))["nivel"] == 2   # noite intermediária: N2
     d = protocolo.avaliar_dia(dia(**calor, tmin_noite=19.0))                    # noite fresca: atenuado
@@ -50,8 +82,29 @@ def test_nivel2_noite_quente_e_noite_fresca():
 
 
 def test_nivel2_por_exposicao_prolongada():
-    assert protocolo.avaliar_dia(dia(29.0, 7, tmin_noite=21.0))["nivel"] == 2   # ≥28 °C por 7 h
+    assert protocolo.avaliar_dia(dia(29.0, 7, tmin_noite=21.0))["nivel"] == 2   # >=28 °C por 7 h consecutivas
     assert protocolo.avaliar_dia(dia(29.0, 6, tmin_noite=21.0))["nivel"] == 1   # 6 h não basta
+
+
+def test_nomenclatura_padronizada_e_faixa_46():
+    proibidos = ("normalidade", "atenção", "alerta", "perigo", "emergência")
+    for nivel in range(1, 6):
+        info = protocolo.NIVEIS[nivel]
+        assert info["nome"] == f"Calor Nível {nivel}"
+        texto = f"{info['nome']} {info['acao']} {info['quando']}".lower()
+        assert not any(p in texto for p in proibidos)
+
+    assert protocolo.faixa_bioclimatica(46.0) == ("#6b21a8", "#ffffff")
+    assert protocolo.faixa_bioclimatica(45.9) == ("#dc2626", "#ffffff")
+
+
+def test_madrugada_ausente_nao_simula_noite_quente():
+    # Se a série tiver apenas horas da tarde (sem 00h-06h), não deve marcar noite quente.
+    df_tarde = dia(33.0, 4, tmin_noite=18.0).iloc[10:].copy()
+    res = protocolo.avaliar_dia(df_tarde)
+    assert res["madrugada_valida"] is False
+    assert res["noite_quente"] is False
+    assert res["dia_completo_24h"] is False
 
 
 def test_apresentacao_cientifica_do_indice_uv():
@@ -71,7 +124,7 @@ def _diags(niveis, picos=None, tipos=None):
 
 
 def test_persistencia_do_nivel2_com_madrugada_amena():
-    # madrugada amena (20–22 °C): o N2 só vale a partir do 2º dia seguido de calor
+    # madrugada amena (20–22 °C): o Calor Nível 2 só vale a partir do 2º dia seguido de calor
     r = protocolo.aplicar_regras_multidiarias(_diags([2, 2, 2], tipos=["potencial"] * 3))
     assert [d["nivel"] for d in r] == [1, 2, 2] and "aguarda persistência" in r[0]["gatilho"]
     # madrugada quente (≥ 22 °C): vale já no 1º dia
@@ -81,7 +134,7 @@ def test_persistencia_do_nivel2_com_madrugada_amena():
 
 
 def test_horario_critico_do_nivel_final():
-    # dia com UTCI 31 °C por 3 h (N1 bruto) antes de um dia de Alerta: sobe por rampa e ganha horário crítico
+    # dia com UTCI 31 °C por 3 h (N1 bruto) antes de um dia em Calor Nível 3: sobe por rampa e ganha horário crítico
     hoje = protocolo.avaliar_dia(dia(31.0, 3, tmin_noite=18.0, data="2026-12-01"))
     amanha = protocolo.avaliar_dia(dia(35.0, 4, tmin_noite=18.0, data="2026-12-02"))
     assert hoje["nivel"] == 1 and hoje["janela_ini"] is None
@@ -104,11 +157,56 @@ def test_rampa_antecipatoria():
 
 
 def test_acumulo_e_rescaldo():
-    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([2, 2, 2, 2, 2]))] == [2, 2, 2, 3, 3]
-    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([3, 3, 3]))] == [3, 3, 4]
-    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([4, 4]))] == [4, 5]
+    # 4 dias em N2 + 5º dia em N2 -> N3
+    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([2, 2, 2, 2, 2]))] == [2, 2, 2, 2, 3]
+    # 3 dias em N3 + 4º dia em N3 -> N4
+    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([3, 3, 3, 3]))] == [3, 3, 3, 4]
+    # 3 dias em N4 + 4º dia em N4 -> N5
+    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([4, 4, 4, 4]))] == [4, 4, 4, 5]
+
+    # Se no dia seguinte o nível for menor, a lógica de acúmulo não se aplica
+    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([2, 2, 2, 2, 1]))] == [2, 2, 2, 2, 1]
+    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([3, 3, 3, 2]))] == [3, 3, 3, 2]
+    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([4, 4, 4, 3]))] == [4, 4, 4, 3]
+
+    # Rescaldo após dia em Calor Nível 3+
     r = protocolo.aplicar_regras_multidiarias(_diags([3, 1], picos=[36.0, 25.0]))
     assert [d["nivel"] for d in r] == [3, 2] and r[1]["gatilho"].startswith("Rescaldo")
+
+
+def test_trava_diaria_e_memoria_multidiaria(tmp_path):
+    estado_path = tmp_path / "estado_protocolo.json"
+    datas = ("2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05")
+    df_5d = pd.concat([dia(33.0, 4, tmin_noite=22.0, data=d) for d in datas], ignore_index=True)
+
+    # 1) Manhã de 2026-12-05: 4 dias anteriores em N2 + Hoje em N2 -> sobe para N3
+    res_manha = protocolo.executar_protocolo_completo(
+        df_5d, "2026-12-05", caminho_estado=estado_path
+    )
+    assert res_manha[0]["nivel"] == 3
+
+    # 2) Tarde de 2026-12-05: mesmo com redução da previsão e série truncada, trava mantém N3
+    df_tarde_fria = pd.concat(
+        [dia(33.0, 4, tmin_noite=22.0, data=d) for d in datas[:-1]]
+        + [dia(24.0, 0, tmin_noite=18.0, data="2026-12-05").iloc[12:]],
+        ignore_index=True,
+    )
+    res_tarde = protocolo.executar_protocolo_completo(
+        df_tarde_fria, "2026-12-05", caminho_estado=estado_path
+    )
+    assert res_tarde[0]["nivel"] == 3
+    assert res_tarde[0]["travado_de"] == 1
+
+    # 3) Tarde com agravamento extremo (>=46 °C por 2h): trava permite subir para N5
+    df_tarde_extrema = pd.concat(
+        [dia(33.0, 4, tmin_noite=22.0, data=d) for d in datas[:-1]]
+        + [dia(46.5, 2, tmin_noite=22.0, data="2026-12-05")],
+        ignore_index=True,
+    )
+    res_extrema = protocolo.executar_protocolo_completo(
+        df_tarde_extrema, "2026-12-05", caminho_estado=estado_path
+    )
+    assert res_extrema[0]["nivel"] == 5
 
 
 def test_indices_valores_de_referencia():
