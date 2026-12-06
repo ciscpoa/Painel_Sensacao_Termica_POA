@@ -14,10 +14,10 @@ Regras operacionais com gatilhos em horas consecutivas, trava diária e memória
 2. Rampa antecipatória: dia em Calor Nível 1 vira Calor Nível 2 se o dia seguinte for
    Calor Nível 3 ou superior e a UTCI máxima do dia for ≥ 30 °C.
 3. Acúmulo cumulativo:
-   - 4 dias seguidos em Calor Nível 2+, se o 5º dia também for Calor Nível 2 → Calor Nível 3;
    - 3 dias seguidos em Calor Nível 3+, se o 4º dia também for Calor Nível 3 → Calor Nível 4;
    - 3 dias seguidos em Calor Nível 4+, se o 4º dia também for Calor Nível 4 → Calor Nível 5.
    Se o dia seguinte tiver nível mais baixo, o acúmulo é interrompido e não se aplica.
+   (Dias seguidos em Calor Nível 2 permanecem em Calor Nível 2.)
 4. Rescaldo: depois de um dia em Calor Nível 3 ou superior, um dia que cairia para
    Calor Nível 1 permanece em Calor Nível 2.
 5. Trava diária unidirecional: o nível definido para o dia corrente (Hoje) não é
@@ -74,9 +74,8 @@ NIVEIS = {
             "Beba água com frequência.",
         ],
         "quando": (
-            "Sensação térmica de 34 °C ou mais por 3 horas consecutivas ou mais (sem "
-            "resfriamento noturno suficiente), ou após 4 dias seguidos em Calor Nível 2 "
-            "mantendo condição de Calor Nível 2 no 5º dia."
+            "Sensação térmica de 34 °C ou mais por 3 horas consecutivas ou mais "
+            "(sem resfriamento noturno suficiente)."
         ),
     },
     4: {
@@ -338,7 +337,7 @@ def aplicar_regras_multidiarias(
     historico_anterior: list[dict] | None = None,
 ) -> list[dict]:
     """
-    Rampa antecipatória, acúmulo cumulativo e rescaldo.
+    Rampa antecipatória, acúmulo cumulativo (N3→N4 e N4→N5) e rescaldo.
 
     Quando `historico_anterior` é fornecido (ex.: últimos 3 a 4 dias consolidados),
     a memória de persistência é preservada na transição entre dias sem modificar os
@@ -384,11 +383,10 @@ def aplicar_regras_multidiarias(
             )
 
     # Passo 3: acúmulo cumulativo com memória do histórico
-    # - 4 dias em Calor Nível 2+, se o 5º for Calor Nível 2 → Calor Nível 3 (c2 > 4)
     # - 3 dias em Calor Nível 3+, se o 4º for Calor Nível 3 → Calor Nível 4 (c3 > 3)
     # - 3 dias em Calor Nível 4+, se o 4º for Calor Nível 4 → Calor Nível 5 (c4 > 3)
     # Se no dia seguinte o nível for mais baixo que o do dia anterior (desaceleração),
-    # a lógica de acúmulo não se aplica.
+    # a lógica de acúmulo não se aplica. Calor Nível 2 não sobe para Nível 3 por acúmulo.
     pre_acumulo = [
         int(d.get("nivel_pre_acumulo", d["nivel"]))
         for d in serie
@@ -396,10 +394,9 @@ def aplicar_regras_multidiarias(
     for i, d in enumerate(serie):
         d["nivel_pre_acumulo"] = pre_acumulo[i]
 
-    c2 = c3 = c4 = 0
+    c3 = c4 = 0
     for i in range(n):
         niv = pre_acumulo[i]
-        c2 = c2 + 1 if niv >= 2 else 0
         c3 = c3 + 1 if niv >= 3 else 0
         c4 = c4 + 1 if niv >= 4 else 0
 
@@ -410,14 +407,7 @@ def aplicar_regras_multidiarias(
         if i > 0 and niv < pre_acumulo[i - 1]:
             continue
 
-        if niv == 2 and c2 > 4:
-            niveis[i] = 3
-            serie[i].update(
-                nivel=3,
-                gatilho=f"Acúmulo: 4d anteriores + 5º dia em Calor Nível 2 ({c2}d seguidos)",
-                motivo=f"Calor acumulado: {c2} dias seguidos em Calor Nível 2.",
-            )
-        elif niv == 3 and c3 > 3:
+        if niv == 3 and c3 > 3:
             niveis[i] = 4
             serie[i].update(
                 nivel=4,
