@@ -128,6 +128,7 @@ def test_persistencia_do_nivel2_com_madrugada_amena():
     r = protocolo.aplicar_regras_multidiarias(_diags([2, 2, 2], tipos=["potencial"] * 3))
     assert [d["nivel"] for d in r] == [1, 2, 2] and "aguarda persistência" in r[0]["gatilho"]
     # madrugada quente (≥ 22 °C): vale já no 1º dia
+    assert [d["nivel"] for d in r] == [1, 2, 2]
     assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([2], tipos=["noite_quente"]))] == [2]
     # dia anterior sem calor: o potencial não se confirma
     assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([1, 2], tipos=[None, "potencial"]))] == [1, 1]
@@ -157,15 +158,14 @@ def test_rampa_antecipatoria():
 
 
 def test_acumulo_e_rescaldo():
-    # 4 dias em N2 + 5º dia em N2 -> N3
-    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([2, 2, 2, 2, 2]))] == [2, 2, 2, 2, 3]
+    # Dias em Calor Nível 2 não sobem mais para Calor Nível 3 por acúmulo
+    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([2, 2, 2, 2, 2]))] == [2, 2, 2, 2, 2]
     # 3 dias em N3 + 4º dia em N3 -> N4
     assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([3, 3, 3, 3]))] == [3, 3, 3, 4]
     # 3 dias em N4 + 4º dia em N4 -> N5
     assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([4, 4, 4, 4]))] == [4, 4, 4, 5]
 
     # Se no dia seguinte o nível for menor, a lógica de acúmulo não se aplica
-    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([2, 2, 2, 2, 1]))] == [2, 2, 2, 2, 1]
     assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([3, 3, 3, 2]))] == [3, 3, 3, 2]
     assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([4, 4, 4, 3]))] == [4, 4, 4, 3]
 
@@ -176,30 +176,31 @@ def test_acumulo_e_rescaldo():
 
 def test_trava_diaria_e_memoria_multidiaria(tmp_path):
     estado_path = tmp_path / "estado_protocolo.json"
-    datas = ("2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05")
-    df_5d = pd.concat([dia(33.0, 4, tmin_noite=22.0, data=d) for d in datas], ignore_index=True)
+    datas = ("2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05")
+    df_4d = pd.concat([dia(37.0, 3, tmin_noite=22.0, data=d) for d in datas], ignore_index=True)
 
-    # 1) Manhã de 2026-12-05: 4 dias anteriores em N2 + Hoje em N2 -> sobe para N3
+    # 1) Manhã de 2026-12-05: 3 dias anteriores em N3 + Hoje em N3 -> sobe para N4
     res_manha = protocolo.executar_protocolo_completo(
-        df_5d, "2026-12-05", caminho_estado=estado_path
+        df_4d, "2026-12-05", caminho_estado=estado_path
     )
-    assert res_manha[0]["nivel"] == 3
+    assert res_manha[0]["nivel"] == 4
 
-    # 2) Tarde de 2026-12-05: mesmo com redução da previsão e série truncada, trava mantém N3
+    # 2) Tarde de 2026-12-05: mesmo com redução da previsão e série truncada
+    #    (que pelo rescaldo após N3 cairia para N2), a trava mantém N4
     df_tarde_fria = pd.concat(
-        [dia(33.0, 4, tmin_noite=22.0, data=d) for d in datas[:-1]]
+        [dia(37.0, 3, tmin_noite=22.0, data=d) for d in datas[:-1]]
         + [dia(24.0, 0, tmin_noite=18.0, data="2026-12-05").iloc[12:]],
         ignore_index=True,
     )
     res_tarde = protocolo.executar_protocolo_completo(
         df_tarde_fria, "2026-12-05", caminho_estado=estado_path
     )
-    assert res_tarde[0]["nivel"] == 3
-    assert res_tarde[0]["travado_de"] == 1
+    assert res_tarde[0]["nivel"] == 4
+    assert res_tarde[0]["travado_de"] == 2
 
     # 3) Tarde com agravamento extremo (>=46 °C por 2h): trava permite subir para N5
     df_tarde_extrema = pd.concat(
-        [dia(33.0, 4, tmin_noite=22.0, data=d) for d in datas[:-1]]
+        [dia(37.0, 3, tmin_noite=22.0, data=d) for d in datas[:-1]]
         + [dia(46.5, 2, tmin_noite=22.0, data="2026-12-05")],
         ignore_index=True,
     )
