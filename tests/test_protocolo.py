@@ -128,7 +128,6 @@ def test_persistencia_do_nivel2_com_madrugada_amena():
     r = protocolo.aplicar_regras_multidiarias(_diags([2, 2, 2], tipos=["potencial"] * 3))
     assert [d["nivel"] for d in r] == [1, 2, 2] and "aguarda persistência" in r[0]["gatilho"]
     # madrugada quente (≥ 22 °C): vale já no 1º dia
-    assert [d["nivel"] for d in r] == [1, 2, 2]
     assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([2], tipos=["noite_quente"]))] == [2]
     # dia anterior sem calor: o potencial não se confirma
     assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([1, 2], tipos=[None, "potencial"]))] == [1, 1]
@@ -208,6 +207,43 @@ def test_trava_diaria_e_memoria_multidiaria(tmp_path):
         df_tarde_extrema, "2026-12-05", caminho_estado=estado_path
     )
     assert res_extrema[0]["nivel"] == 5
+
+
+def test_nao_sobe_de_nivel_a_noite_por_calor_passado(tmp_path):
+    estado_path = tmp_path / "estado_protocolo.json"
+    # Manhã (08h): previsão do dia dá Calor Nível 2 (4h em 33 °C das 12h às 15h)
+    df_manha = dia(33.0, 4, tmin_noite=22.0, data="2026-12-05")
+    res_08h = protocolo.executar_protocolo_completo(
+        df_manha, "2026-12-05", caminho_estado=estado_path, hora_atual=8
+    )
+    assert res_08h[0]["nivel"] == 2
+
+    # Noite (21h): nova rodada reescreve 12h–15h para 36 °C (Nível 3 no passado).
+    # Tanto o congelamento horário quanto o filtro de horas futuras mantêm Nível 2.
+    df_noite = dia(36.0, 4, tmin_noite=22.0, data="2026-12-05")
+    res_21h = protocolo.executar_protocolo_completo(
+        df_noite, "2026-12-05", caminho_estado=estado_path, hora_atual=21
+    )
+    assert res_21h[0]["nivel"] == 2
+
+
+def test_trava_permite_upgrade_quando_calor_ainda_e_futuro():
+    estado_n2 = {"data": "2026-12-05", "nivel": 2, "gatilho": "N2", "motivo": "Calor"}
+    diag_n3 = protocolo.avaliar_dia(dia(36.0, 4, tmin_noite=22.0, data="2026-12-05"))  # 12h–15h >= 34 °C
+
+    # Às 21h (0h restantes >= 21h), a trava bloqueia a subida retroativa
+    bloqueado = protocolo.aplicar_trava_diaria(
+        "2026-12-05", diag_n3, estado_n2, hora_atual=21, min_horas_futuras_upgrade=2
+    )
+    assert bloqueado["nivel"] == 2
+    assert bloqueado["travado_de"] == 3
+
+    # Às 10h (4h futuras >= 10h), o calor ainda vai acontecer e a trava permite subir para Nível 3
+    escalonado = protocolo.aplicar_trava_diaria(
+        "2026-12-05", diag_n3, estado_n2, hora_atual=10, min_horas_futuras_upgrade=2
+    )
+    assert escalonado["nivel"] == 3
+    assert escalonado["travado_de"] is None
 
 
 def test_indices_valores_de_referencia():
