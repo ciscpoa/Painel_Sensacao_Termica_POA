@@ -20,8 +20,11 @@ Regras operacionais com gatilhos em horas consecutivas, trava diária e memória
    (Dias seguidos em Calor Nível 2 permanecem em Calor Nível 2.)
 4. Rescaldo: depois de um dia em Calor Nível 3 ou superior, um dia que cairia para
    Calor Nível 1 permanece em Calor Nível 2.
-5. Trava diária unidirecional: o nível definido para o dia corrente (Hoje) não é
-   rebaixado ao longo do dia — só pode subir caso o calor se agrave.
+5. Trava diária anti-retroatividade:
+   - Horas passadas (hora < hora_atual) de Hoje são congeladas no estado para que
+     rodadas novas dos modelos não reescrevam o passado;
+   - O nível já emitido para Hoje nunca é rebaixado ao longo do dia, e só pode subir
+     se ainda houver horas críticas no presente/futuro (hora >= hora_atual).
 Por fim, o horário crítico é recalculado para o nível final do dia.
 """
 from __future__ import annotations
@@ -176,11 +179,6 @@ def avaliar_dia(
     """
     Nível base de um dia a partir do consenso multimodelo
     (colunas UTCI_MME, WBGT_MME, T2M_MME, time).
-
-    Os gatilhos avaliam o maior bloco de horas consecutivas dentro do dia civil
-    completo (00h–23h). Caso a janela da madrugada (00h–06h) já tenha passado e
-    não esteja no DataFrame, utiliza `tmin_noite_fixa` e evita classificar
-    temperaturas da tarde como madrugada quente.
     """
     dia_ord = dia.sort_values("time")
     utci = dia_ord["UTCI_MME"].to_numpy(dtype=np.float64)
@@ -192,14 +190,12 @@ def avaliar_dia(
     horas_unicas = int(len(np.unique(horas)))
     dia_completo_24h = horas_unicas >= 24
 
-    # Contagem de horas consecutivas (critério oficial dos gatilhos)
     h_n5_consec = _max_horas_consecutivas(niveis_h == 5, horas)
     h_n4_consec = _max_horas_consecutivas(niveis_h >= 4, horas)
     h_n3_consec = _max_horas_consecutivas(niveis_h >= 3, horas)
     h_n2_consec = _max_horas_consecutivas(niveis_h >= 2, horas)
     h_32_consec = _max_horas_consecutivas(utci >= 32.0, horas)
 
-    # Totais diários mantidos para diagnóstico/painel
     h_n5 = int(np.sum(niveis_h == 5))
     h_n4 = int(np.sum(niveis_h >= 4))
     h_n3 = int(np.sum(niveis_h >= 3))
@@ -210,7 +206,6 @@ def avaliar_dia(
     pico_temp = float(np.max(t2m))
     pico_ibutg = float(np.max(wbgt))
 
-    # Análise térmica da madrugada (00h às 06h)
     noite = (horas >= 0) & (horas <= 6)
     madrugada_presente = bool(noite.any())
 
@@ -317,6 +312,9 @@ def avaliar_dia(
         "janela_fim": h_fim,
         "_niveis_h": niveis_h,
         "_horas": horas,
+        "_utci": utci,
+        "_t2m": t2m,
+        "_wbgt": wbgt,
         "pico_utci": pico_utci,
         "pico_temp": pico_temp,
         "horas_n2": h_n2,
@@ -336,13 +334,7 @@ def aplicar_regras_multidiarias(
     diagnosticos: list[dict],
     historico_anterior: list[dict] | None = None,
 ) -> list[dict]:
-    """
-    Rampa antecipatória, acúmulo cumulativo (N3→N4 e N4→N5) e rescaldo.
-
-    Quando `historico_anterior` é fornecido (ex.: últimos 3 a 4 dias consolidados),
-    a memória de persistência é preservada na transição entre dias sem modificar os
-    níveis já consolidados do histórico, devolvendo apenas `diagnosticos` atualizados.
-    """
+    """Rampa antecipatória, acúmulo cumulativo (N3→N4 e N4→N5) e rescaldo."""
     hist = [dict(h) for h in (historico_anterior or [])]
     n_hist = len(hist)
     serie = hist + diagnosticos
@@ -382,15 +374,8 @@ def aplicar_regras_multidiarias(
                 motivo="Preparação: o dia seguinte deve ter calor forte.",
             )
 
-    # Passo 3: acúmulo cumulativo com memória do histórico
-    # - 3 dias em Calor Nível 3+, se o 4º for Calor Nível 3 → Calor Nível 4 (c3 > 3)
-    # - 3 dias em Calor Nível 4+, se o 4º for Calor Nível 4 → Calor Nível 5 (c4 > 3)
-    # Se no dia seguinte o nível for mais baixo que o do dia anterior (desaceleração),
-    # a lógica de acúmulo não se aplica. Calor Nível 2 não sobe para Nível 3 por acúmulo.
-    pre_acumulo = [
-        int(d.get("nivel_pre_acumulo", d["nivel"]))
-        for d in serie
-    ]
+    # Passo 3: acúmulo cumulativo (N3→N4 e N4→N5; sem promoção em desaceleração)
+    pre_acumulo = [int(d.get("nivel_pre_acumulo", d["nivel"])) for d in serie]
     for i, d in enumerate(serie):
         d["nivel_pre_acumulo"] = pre_acumulo[i]
 
@@ -402,8 +387,6 @@ def aplicar_regras_multidiarias(
 
         if i < n_hist:
             continue
-
-        # Em desaceleração térmica (nível menor que o do dia anterior), não aplica acúmulo.
         if i > 0 and niv < pre_acumulo[i - 1]:
             continue
 
@@ -454,11 +437,11 @@ def _recalcular_janela(d: dict) -> None:
 
 
 # --------------------------------------------------------------------------------------
-# Trava diária e preparação de série completa (24h + histórico dos últimos dias)
+# Congelamento de horas passadas e trava diária anti-retroatividade
 # --------------------------------------------------------------------------------------
 
 def carregar_estado_diario(caminho: Path | str | None) -> dict[str, Any]:
-    """Carrega o estado persistido dos níveis travados por data."""
+    """Carrega o estado persistido dos níveis travados e séries horárias por data."""
     if not caminho:
         return {"dias": {}}
     p = Path(caminho)
@@ -495,16 +478,76 @@ def salvar_estado_diario(
     )
 
 
+def _congelar_horas_passadas(
+    sub_hoje: pd.DataFrame,
+    salvo_hoje: dict[str, Any] | None,
+    hora_atual: int | None,
+) -> pd.DataFrame:
+    """
+    Preserva os valores horários já consolidados para horas passadas (hora < hora_atual)
+    de Hoje, impedindo que rodadas novas dos modelos alterem retroativamente o passado.
+    """
+    if hora_atual is None or not salvo_hoje:
+        return sub_hoje
+    serie_salva = salvo_hoje.get("serie_horaria")
+    if not isinstance(serie_salva, dict) or not serie_salva:
+        return sub_hoje
+
+    df_out = sub_hoje.copy()
+    horas_df = pd.to_datetime(df_out["time"]).dt.hour
+    for h_str, vals in serie_salva.items():
+        try:
+            h_int = int(h_str)
+        except (TypeError, ValueError):
+            continue
+        if h_int >= hora_atual:
+            continue
+        mask = horas_df == h_int
+        if mask.any() and isinstance(vals, dict):
+            for col in ("UTCI_MME", "T2M_MME", "WBGT_MME"):
+                if col in vals and vals[col] is not None:
+                    df_out.loc[mask, col] = float(vals[col])
+    return df_out
+
+
+def _extrair_serie_horaria(diag: dict) -> dict[str, dict[str, float]]:
+    """Serializa o perfil horário (00h–23h) de um dia avaliado para cache."""
+    if "_horas" not in diag or "_utci" not in diag:
+        return {}
+    out: dict[str, dict[str, float]] = {}
+    for h, u, t, w in zip(diag["_horas"], diag["_utci"], diag["_t2m"], diag["_wbgt"]):
+        out[str(int(h))] = {
+            "UTCI_MME": round(float(u), 2),
+            "T2M_MME": round(float(t), 2),
+            "WBGT_MME": round(float(w), 2),
+        }
+    return out
+
+
+def _horas_restantes_no_nivel(diag: dict, nivel_alvo: int, hora_atual: int) -> int:
+    """Conta quantas horas com `hora >= hora_atual` ainda atingem o nível alvo."""
+    if "_niveis_h" not in diag or "_horas" not in diag:
+        return 0
+    nh = diag["_niveis_h"]
+    horas = diag["_horas"]
+    limiar = max(2, min(nivel_alvo, int(nh.max()))) if nh.max() >= 2 else nivel_alvo
+    return int(np.sum((horas >= hora_atual) & (nh >= limiar)))
+
+
 def aplicar_trava_diaria(
     hoje_iso: str,
     diagnostico_hoje: dict,
     estado_dia_hoje: dict | None,
     permitir_upgrade_intradiario: bool = True,
+    hora_atual: int | None = None,
+    min_horas_futuras_upgrade: int = 2,
 ) -> dict:
     """
-    Aplica a trava diária unidirecional ('regra da catraca'):
+    Trava diária anti-retroatividade:
     - O nível já emitido para Hoje nunca é rebaixado no decorrer do dia.
-    - Só pode subir se o calor piorar e `permitir_upgrade_intradiario=True`.
+    - Se `nivel_novo > nivel_travado` e `hora_atual` for informado, só permite
+      subir se ainda restarem `min_horas_futuras_upgrade` horas críticas
+      (hora >= hora_atual), evitando elevar o nível à noite por calor já passado.
     """
     if not estado_dia_hoje or estado_dia_hoje.get("data") != hoje_iso:
         out = dict(diagnostico_hoje)
@@ -517,13 +560,28 @@ def aplicar_trava_diaria(
     out = dict(diagnostico_hoje)
     out["data"] = hoje_iso
 
-    if nivel_novo < nivel_travado or (not permitir_upgrade_intradiario and nivel_novo != nivel_travado):
+    bloquear_por_passado = False
+    horas_fut = None
+    if nivel_novo > nivel_travado and permitir_upgrade_intradiario and hora_atual is not None:
+        horas_fut = _horas_restantes_no_nivel(diagnostico_hoje, nivel_novo, hora_atual)
+        if horas_fut < min_horas_futuras_upgrade:
+            bloquear_por_passado = True
+
+    if (
+        nivel_novo < nivel_travado
+        or (not permitir_upgrade_intradiario and nivel_novo != nivel_travado)
+        or bloquear_por_passado
+    ):
         out["nivel"] = nivel_travado
         out["travado_de"] = nivel_novo
+        razao = (
+            f"calor para Calor Nível {nivel_novo} já passou ({horas_fut}h restantes ≥ {hora_atual:02d}h)"
+            if bloquear_por_passado
+            else f"cálculo atual daria Calor Nível {nivel_novo}"
+        )
         out["gatilho"] = (
             f"{estado_dia_hoje.get('gatilho', '')} "
-            f"[trava diária manteve Calor Nível {nivel_travado}; "
-            f"cálculo atual daria Calor Nível {nivel_novo}]"
+            f"[trava diária manteve Calor Nível {nivel_travado}; {razao}]"
         )
         out["motivo"] = estado_dia_hoje.get("motivo", out["motivo"])
         _recalcular_janela(out)
@@ -544,15 +602,17 @@ def executar_protocolo_completo(
     caminho_estado: Path | str | None = None,
     dias_historico: int = 4,
     permitir_upgrade_intradiario: bool = True,
+    hora_atual: int | None = None,
+    min_horas_futuras_upgrade: int = 2,
 ) -> list[dict]:
     """
     Pipeline completo recomendado para o painel:
-    1. Separa `df` por data (usando as 24h completas de cada dia, incluindo
-       os últimos `dias_historico` dias para não perder a memória de ontem).
-    2. Preserva `tmin_noite` e o nível consolidado dos dias passados no estado.
+    1. Congela horas passadas (hora < hora_atual) de Hoje com o cache salvo,
+       impedindo que rodadas novas alterem retroativamente a tarde já ocorrida.
+    2. Preserva `tmin_noite` e níveis consolidados dos últimos `dias_historico` dias.
     3. Aplica `aplicar_regras_multidiarias` com o histórico recente.
-    4. Aplica `aplicar_trava_diaria` ao dia de Hoje (nunca cai ao longo do dia).
-    5. Atualiza o arquivo de estado e devolve os diagnósticos a partir de Hoje.
+    4. Aplica `aplicar_trava_diaria` a Hoje (nunca rebaixa e só sobe se o calor
+       crítico ainda tiver >= `min_horas_futuras_upgrade` horas a partir de `hora_atual`).
     """
     if df.empty:
         return []
@@ -582,6 +642,9 @@ def executar_protocolo_completo(
             historico_anterior.append(diag)
             continue
 
+        if data_iso == hoje_iso:
+            sub = _congelar_horas_passadas(sub, salvo, hora_atual)
+
         tmin_fixa = (
             float(salvo["tmin_noite"])
             if (salvo is not None and salvo.get("madrugada_valida") and "tmin_noite" in salvo)
@@ -609,12 +672,14 @@ def executar_protocolo_completo(
             futuros_e_hoje[0],
             dias_salvos.get(hoje_iso),
             permitir_upgrade_intradiario=permitir_upgrade_intradiario,
+            hora_atual=hora_atual,
+            min_horas_futuras_upgrade=min_horas_futuras_upgrade,
         )
 
     for d in historico_anterior + [futuros_e_hoje[0]]:
         data_d = d["data"]
         if data_d <= hoje_iso:
-            dias_salvos[data_d] = {
+            registro = {
                 "data": data_d,
                 "nivel": int(d["nivel"]),
                 "nivel_pre_acumulo": int(d.get("nivel_pre_acumulo", d["nivel"])),
@@ -625,6 +690,11 @@ def executar_protocolo_completo(
                 "tipo_n2": d.get("tipo_n2"),
                 "pico_utci": float(d["pico_utci"]),
             }
+            if data_d == hoje_iso:
+                serie_h = _extrair_serie_horaria(d)
+                if serie_h:
+                    registro["serie_horaria"] = serie_h
+            dias_salvos[data_d] = registro
 
     salvar_estado_diario(caminho_estado, estado, hoje_iso)
     return futuros_e_hoje
