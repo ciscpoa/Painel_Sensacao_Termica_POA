@@ -9,10 +9,11 @@ independente a cada 15 minutos. Este arquivo mantém somente a rotina de previs�
 a cada 3 horas.
 
 Grava:
-  docs/dados/previsao.js      lido pela página (window.PREVISAO)
-  docs/dados/previsao.json    os mesmos dados, para reutilização
-  docs/img/compartilhar.png   cartão 1200x630 de Hoje (og:image)
-  docs/alerta/*.html          páginas Open Graph individuais por dia
+  docs/dados/previsao.js          lido pela página (window.PREVISAO)
+  docs/dados/previsao.json        os mesmos dados, para reutilização
+  docs/dados/estado_protocolo.json estado persistido (trava diária + horas passadas + histórico)
+  docs/img/compartilhar.png       cartão 1200x630 de Hoje (og:image)
+  docs/alerta/*.html              páginas Open Graph individuais por dia
 No GitHub Actions (variável GITHUB_ACTIONS) ou com --carimbar, também carimba a versão nos
 endereços de docs/index.html (?v=AAAAMMDDHHMM), incluindo img/compartilhar.png.
 Uso: python gerar_painel.py
@@ -36,6 +37,7 @@ from calor import inmet, poaclima, previsao, protocolo
 
 AQUI = Path(__file__).resolve().parent
 SAIDA = AQUI / "docs" / "dados"
+ESTADO_PROTOCOLO = SAIDA / "estado_protocolo.json"
 DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]
 
 _MAPA_ICONE = {
@@ -63,14 +65,22 @@ def extremos(dia: pd.DataFrame, coluna: str) -> dict:
     s = dia[coluna].dropna()
     if s.empty:
         return {"min": None, "h_min": None, "max": None, "h_max": None}
-    return {"min": s.min(), "h_min": dia.loc[s.idxmin(), "time"].strftime("%H:%M"),
-            "max": s.max(), "h_max": dia.loc[s.idxmax(), "time"].strftime("%H:%M")}
+    return {
+        "min": s.min(),
+        "h_min": dia.loc[s.idxmin(), "time"].strftime("%H:%M"),
+        "max": s.max(),
+        "h_max": dia.loc[s.idxmax(), "time"].strftime("%H:%M"),
+    }
 
 
 def resumo_uv(dia_gfs: pd.DataFrame) -> dict:
     com_nuvens, ceu_limpo = extremos(dia_gfs, "uv_index"), extremos(dia_gfs, "uv_index_clear_sky")
-    return {"max": com_nuvens["max"], "h_max": com_nuvens["h_max"],
-            "max_ceu_limpo": ceu_limpo["max"], "h_max_ceu_limpo": ceu_limpo["h_max"]}
+    return {
+        "max": com_nuvens["max"],
+        "h_max": com_nuvens["h_max"],
+        "max_ceu_limpo": ceu_limpo["max"],
+        "h_max_ceu_limpo": ceu_limpo["h_max"],
+    }
 
 
 def resumo_modelo(dia: pd.DataFrame, nmep: dict | None) -> dict:
@@ -80,13 +90,52 @@ def resumo_modelo(dia: pd.DataFrame, nmep: dict | None) -> dict:
     est = protocolo.estabilidade(p_cen, p_max, codigo, n[10.0] or 0.0, n[25.0] or 0.0, n[50.0] or 0.0)
     seta, direcao = protocolo.vento_predominante(dia["wind_kmh"], dia["wind_dir"])
     return {
-        "codigo": codigo, "condicao": protocolo.DESCRICAO_CODIGO[codigo], "estabilidade": est,
-        "chuva_mm": p_cen, "chuva_max_grade_mm": p_max, "nmep_10": n[10.0], "nmep_25": n[25.0], "nmep_50": n[50.0],
-        "ur_min": dia["rh2m"].min(), "ur_max": dia["rh2m"].max(),
-        "vento_min": dia["wind_kmh"].min(), "vento_max": dia["wind_kmh"].max(), "rajada_max": dia["wind_gust_kmh"].max(),
-        "vento_dir": direcao, "vento_seta": seta,
-        "t2m": extremos(dia, "t2m"), "utci": extremos(dia, "utci"), "ibutg": extremos(dia, "wbgt"),
+        "codigo": codigo,
+        "condicao": protocolo.DESCRICAO_CODIGO[codigo],
+        "estabilidade": est,
+        "chuva_mm": p_cen,
+        "chuva_max_grade_mm": p_max,
+        "nmep_10": n[10.0],
+        "nmep_25": n[25.0],
+        "nmep_50": n[50.0],
+        "ur_min": dia["rh2m"].min(),
+        "ur_max": dia["rh2m"].max(),
+        "vento_min": dia["wind_kmh"].min(),
+        "vento_max": dia["wind_kmh"].max(),
+        "rajada_max": dia["wind_gust_kmh"].max(),
+        "vento_dir": direcao,
+        "vento_seta": seta,
+        "t2m": extremos(dia, "t2m"),
+        "utci": extremos(dia, "utci"),
+        "ibutg": extremos(dia, "wbgt"),
     }
+
+
+def _sincronizar_mme_com_congelamento(
+    mme: pd.DataFrame,
+    diag_hoje: dict | None,
+    hoje_data,
+) -> None:
+    """
+    Aplica em `mme` as séries horárias consolidadas de Hoje (com horas passadas
+    congeladas pelo estado), garantindo consistência entre o nível e as séries
+    horárias/extremos exibidos no painel.
+    """
+    if not diag_hoje or "_horas" not in diag_hoje:
+        return
+    mask_hoje = mme["date"] == hoje_data
+    horas_mme = mme.loc[mask_hoje, "time"].dt.hour
+    for h, u, t, w in zip(
+        diag_hoje["_horas"],
+        diag_hoje["_utci"],
+        diag_hoje["_t2m"],
+        diag_hoje["_wbgt"],
+    ):
+        idx = mask_hoje & (horas_mme == int(h))
+        if idx.any():
+            mme.loc[idx, "UTCI_MME"] = float(u)
+            mme.loc[idx, "T2M_MME"] = float(t)
+            mme.loc[idx, "WBGT_MME"] = float(w)
 
 
 def _carregar_fonte(tamanho: int, negrito: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -111,9 +160,13 @@ def _carregar_fonte(tamanho: int, negrito: bool = False) -> ImageFont.FreeTypeFo
     return ImageFont.load_default(size=tamanho)
 
 
-def _quebrar_linhas(draw: ImageDraw.ImageDraw, texto: str,
-                    fonte: ImageFont.ImageFont, largura_max: int,
-                    max_linhas: int = 2) -> list[str]:
+def _quebrar_linhas(
+    draw: ImageDraw.ImageDraw,
+    texto: str,
+    fonte: ImageFont.ImageFont,
+    largura_max: int,
+    max_linhas: int = 2,
+) -> list[str]:
     linhas, atual = [], ""
     for palavra in str(texto).split():
         teste = f"{atual} {palavra}".strip()
@@ -245,7 +298,7 @@ def gerar_imagem_compartilhar(
 
 
 def gerar_paginas_alerta(dias: list[dict], horario: dict, agora: datetime, versao: str) -> None:
-    """Gera PNG + HTML Open Graph individual para cada um dos 5 dias e limpa dias antigos."""
+    """Gera PNG + HTML Open Graph individual para cada um dos dias e limpa dias antigos."""
     base_url = "https://ciscpoa.github.io/Painel_Sensacao_Termica_POA"
     dir_img = AQUI / "docs" / "img"
     dir_alerta = AQUI / "docs" / "alerta"
@@ -327,7 +380,9 @@ def main() -> None:
         mme[f"{nome}_MME"] = (ec[col] + gf[col]) / 2.0
     for df in (ec, gf, mme):
         df["date"] = df["time"].dt.date
+
     agora = datetime.now(ZoneInfo(previsao.FUSO))
+    hoje_iso = agora.date().isoformat()
     todos_dias = list(dict.fromkeys(ec["date"]))
     dias = [d for d in todos_dias if d >= agora.date()]
 
@@ -357,17 +412,39 @@ def main() -> None:
         print(f"Aviso: coleta do INMET indisponível ({erro})", file=sys.stderr)
         avisos_inmet = {"alertas": [], "alertas_futuros": [], "max_severidade": None, "fonte": "api", "consultado": False}
 
-    diag_todos = protocolo.aplicar_regras_multidiarias([protocolo.avaliar_dia(mme[mme["date"] == d]) for d in todos_dias])
-    anteriores = [{"data": d.isoformat(), "nivel": x["nivel"], "gatilho": x["gatilho"]}
-                  for d, x in zip(todos_dias, diag_todos) if d < agora.date()]
-    diagnosticos = [x for d, x in zip(todos_dias, diag_todos) if d >= agora.date()]
+    # Executa o protocolo completo com congelamento de horas passadas (hora < agora.hour),
+    # memória de até 4 dias anteriores e trava diária anti-retroatividade.
+    diagnosticos = protocolo.executar_protocolo_completo(
+        mme,
+        hoje_iso=hoje_iso,
+        caminho_estado=ESTADO_PROTOCOLO,
+        dias_historico=4,
+        permitir_upgrade_intradiario=True,
+        hora_atual=agora.hour,
+        min_horas_futuras_upgrade=2,
+    )
+    diag_por_data = {x["data"]: x for x in diagnosticos}
+
+    # Sincroniza as horas congeladas de Hoje na tabela `mme` antes de extrair extremos/séries.
+    _sincronizar_mme_com_congelamento(mme, diag_por_data.get(hoje_iso), agora.date())
+
+    # Lê os dias anteriores consolidados a partir do estado persistido.
+    estado_salvo = protocolo.carregar_estado_diario(ESTADO_PROTOCOLO)
+    anteriores = [
+        {"data": k, "nivel": v["nivel"], "gatilho": v["gatilho"]}
+        for k, v in sorted((estado_salvo.get("dias") or {}).items())
+        if k < hoje_iso
+    ]
 
     saida_dias = []
-    for d, diag in zip(dias, diagnosticos):
+    for d in dias:
+        diag = diag_por_data[d.isoformat()]
         dia_ec, dia_gf, dia_m = ec[ec["date"] == d], gf[gf["date"] == d], mme[mme["date"] == d]
         r_ec, r_gf = resumo_modelo(dia_ec, nmep["ecmwf"].get(d)), resumo_modelo(dia_gf, nmep["gfs"].get(d))
-        seta, direcao = protocolo.vento_predominante(pd.concat([dia_ec["wind_kmh"], dia_gf["wind_kmh"]]),
-                                                     pd.concat([dia_ec["wind_dir"], dia_gf["wind_dir"]]))
+        seta, direcao = protocolo.vento_predominante(
+            pd.concat([dia_ec["wind_kmh"], dia_gf["wind_kmh"]]),
+            pd.concat([dia_ec["wind_dir"], dia_gf["wind_dir"]]),
+        )
         nivel = diag["nivel"]
         poa = poa_por_data.get(d.isoformat())
         t_mme = extremos(dia_m, "T2M_MME")
@@ -378,63 +455,109 @@ def main() -> None:
             cod = r_gf["codigo"]
             poa = {
                 "data": d.isoformat(),
-                "temp_min_c": t_mme["min"], "temp_max_c": t_mme["max"],
+                "temp_min_c": t_mme["min"],
+                "temp_max_c": t_mme["max"],
                 "chuva_mm": round((r_ec["chuva_mm"] + r_gf["chuva_mm"]) / 2.0, 1),
                 "umidade_min_pct": round((r_ec["ur_min"] + r_gf["ur_min"]) / 2.0),
                 "umidade_max_pct": round((r_ec["ur_max"] + r_gf["ur_max"]) / 2.0),
                 "vento_kmh": round((r_ec["vento_max"] + r_gf["vento_max"]) / 2.0),
-                "vento_dir": direcao, "clima": r_gf["condicao"],
-                "icone": _MAPA_ICONE.get(cod, "nublado"), "condicao": r_gf["condicao"],
+                "vento_dir": direcao,
+                "clima": r_gf["condicao"],
+                "icone": _MAPA_ICONE.get(cod, "nublado"),
+                "condicao": r_gf["condicao"],
             }
             fonte_tempo = "ECMWF/IFS + NOAA/GFS (PoaClima indisponível)"
 
         saida_dias.append({
-            "data": d.isoformat(), "dia_semana": DIAS_SEMANA[d.weekday()],
-            "nivel": nivel, **{k: protocolo.NIVEIS[nivel][k] for k in ("nome", "cor_fg", "cor_bg", "acao", "publico")},
-            "motivo": diag["motivo"], "gatilho": diag["gatilho"], "janela": diag["janela"],
-            "janela_ini": diag["janela_ini"], "janela_fim": diag["janela_fim"],
-            "tmin_noite": diag["tmin_noite"], "noite_quente": diag["noite_quente"], "noite_fresca": diag["recuperacao_plena"],
+            "data": d.isoformat(),
+            "dia_semana": DIAS_SEMANA[d.weekday()],
+            "nivel": nivel,
+            **{k: protocolo.NIVEIS[nivel][k] for k in ("nome", "cor_fg", "cor_bg", "acao", "publico")},
+            "motivo": diag["motivo"],
+            "gatilho": diag["gatilho"],
+            "travado_de": diag.get("travado_de"),
+            "janela": diag["janela"],
+            "janela_ini": diag["janela_ini"],
+            "janela_fim": diag["janela_fim"],
+            "tmin_noite": diag["tmin_noite"],
+            "noite_quente": diag["noite_quente"],
+            "noite_fresca": diag["recuperacao_plena"],
             "pico_ibutg": diag["pico_ibutg"],
-            "horas_utci_28": diag["horas_n2"], "horas_utci_32": diag["horas_32"], "horas_utci_34": diag["horas_n3"],
-            "horas_utci_38": diag["horas_n4"], "horas_utci_48": diag["horas_n5"],
+            "horas_utci_28": diag["horas_n2"],
+            "horas_utci_32": diag["horas_32"],
+            "horas_utci_34": diag["horas_n3"],
+            "horas_utci_38": diag["horas_n4"],
+            "horas_utci_46": diag["horas_n5"],
+            "horas_utci_48": diag["horas_n5"],
+            "horas_utci_28_consec": diag["horas_n2_consec"],
+            "horas_utci_32_consec": diag["horas_32_consec"],
+            "horas_utci_34_consec": diag["horas_n3_consec"],
+            "horas_utci_38_consec": diag["horas_n4_consec"],
+            "horas_utci_46_consec": diag["horas_n5_consec"],
             "temp": {"min": poa["temp_min_c"], "h_min": None, "max": poa["temp_max_c"], "h_max": None},
-            "temp_openmeteo": t_mme, "sensacao": extremos(dia_m, "UTCI_MME"), "uv": resumo_uv(dia_gf),
-            "clima": poa["clima"], "icone": poa["icone"], "condicao": poa["condicao"], "tempo": fonte_tempo,
-            "vento_max": poa["vento_kmh"], "vento_dir": poa["vento_dir"],
-            "vento_openmeteo": {"max": max(r_ec["vento_max"], r_gf["vento_max"]),
-                                "rajada_max": max(r_ec["rajada_max"], r_gf["rajada_max"]),
-                                "dir": direcao, "seta": seta},
-            "poaclima": poa, "modelos": {"ecmwf": r_ec, "gfs": r_gf},
+            "temp_openmeteo": t_mme,
+            "sensacao": extremos(dia_m, "UTCI_MME"),
+            "uv": resumo_uv(dia_gf),
+            "clima": poa["clima"],
+            "icone": poa["icone"],
+            "condicao": poa["condicao"],
+            "tempo": fonte_tempo,
+            "vento_max": poa["vento_kmh"],
+            "vento_dir": poa["vento_dir"],
+            "vento_openmeteo": {
+                "max": max(r_ec["vento_max"], r_gf["vento_max"]),
+                "rajada_max": max(r_ec["rajada_max"], r_gf["rajada_max"]),
+                "dir": direcao,
+                "seta": seta,
+            },
+            "poaclima": poa,
+            "modelos": {"ecmwf": r_ec, "gfs": r_gf},
         })
 
     f = (ec["date"] >= agora.date()).to_numpy()
     horario = {
         "tempo": [t.strftime("%Y-%m-%dT%H:%M") for t in ec["time"][f]],
-        "temp": mme["T2M_MME"].to_numpy()[f], "sensacao": mme["UTCI_MME"].to_numpy()[f],
-        "sensacao_ecmwf": ec["utci"].to_numpy()[f], "sensacao_gfs": gf["utci"].to_numpy()[f],
-        "temp_ecmwf": ec["t2m"].to_numpy()[f], "temp_gfs": gf["t2m"].to_numpy()[f],
-        "chuva_ecmwf": ec["precip_center"].to_numpy()[f], "chuva_gfs": gf["precip_center"].to_numpy()[f],
+        "temp": mme["T2M_MME"].to_numpy()[f],
+        "sensacao": mme["UTCI_MME"].to_numpy()[f],
+        "sensacao_ecmwf": ec["utci"].to_numpy()[f],
+        "sensacao_gfs": gf["utci"].to_numpy()[f],
+        "temp_ecmwf": ec["t2m"].to_numpy()[f],
+        "temp_gfs": gf["t2m"].to_numpy()[f],
+        "chuva_ecmwf": ec["precip_center"].to_numpy()[f],
+        "chuva_gfs": gf["precip_center"].to_numpy()[f],
         "umidade": ((ec["rh2m"] + gf["rh2m"]) / 2.0).to_numpy()[f],
         "vento": ((ec["wind_kmh"] + gf["wind_kmh"]) / 2.0).to_numpy()[f],
         "rajadas": ((ec["wind_gust_kmh"] + gf["wind_gust_kmh"]) / 2.0).to_numpy()[f],
         "ibutg": mme["WBGT_MME"].to_numpy()[f],
-        "uv": gf["uv_index"].to_numpy()[f], "uv_ceu_limpo": gf["uv_index_clear_sky"].to_numpy()[f],
+        "uv": gf["uv_index"].to_numpy()[f],
+        "uv_ceu_limpo": gf["uv_index_clear_sky"].to_numpy()[f],
     }
 
     dados = limpar({
-        "gerado_em": agora.isoformat(timespec="minutes"), "local": "Porto Alegre (RS)",
-        "centro": [previsao.LAT_CENTRAL, previsao.LON_CENTRAL], "raio_km": previsao.RAIO_KM, "pontos": len(pontos),
-        "ensemble": ensemble_ok, "niveis": protocolo.NIVEIS, "niveis_uv": protocolo.NIVEIS_UV,
+        "gerado_em": agora.isoformat(timespec="minutes"),
+        "local": "Porto Alegre (RS)",
+        "centro": [previsao.LAT_CENTRAL, previsao.LON_CENTRAL],
+        "raio_km": previsao.RAIO_KM,
+        "pontos": len(pontos),
+        "ensemble": ensemble_ok,
+        "niveis": protocolo.NIVEIS,
+        "niveis_uv": protocolo.NIVEIS_UV,
         "fontes": {
             "previsao_diaria": poaclima.FONTE if poaclima_ok else "ECMWF/IFS e NOAA/GFS (contingência)",
             "sensacao_alertas_e_series": "ECMWF/IFS e NOAA/GFS, via Open-Meteo",
             "uv": "NOAA/GFS, via Open-Meteo",
             "avisos_meteorologicos": "INMET (apiprevmet3.inmet.gov.br)",
         },
-        "poaclima": {"url": poaclima.URL_PAINEL, "atualizado_em": clima_poa["atualizado_em"],
-                     "coletado_em": clima_poa["coletado_em"], "disponivel": poaclima_ok},
+        "poaclima": {
+            "url": poaclima.URL_PAINEL,
+            "atualizado_em": clima_poa["atualizado_em"],
+            "coletado_em": clima_poa["coletado_em"],
+            "disponivel": poaclima_ok,
+        },
         "inmet": avisos_inmet,
-        "uv_fonte": "NOAA/GFS, via Open-Meteo", "dias": saida_dias, "dias_anteriores": anteriores,
+        "uv_fonte": "NOAA/GFS, via Open-Meteo",
+        "dias": saida_dias,
+        "dias_anteriores": anteriores,
         "horario": {k: list(v) for k, v in horario.items()},
     })
     SAIDA.mkdir(parents=True, exist_ok=True)
