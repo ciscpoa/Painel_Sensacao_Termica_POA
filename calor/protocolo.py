@@ -353,9 +353,9 @@ def aplicar_regras_multidiarias(
                     f"({d['tmin_noite']:.1f}°C); aguarda persistência"
                 ),
                 motivo=(
-                    f"Calor prolongado, mas é o 1º dia e a madrugada é amena "
+                    f"Calor prolongado durante o dia, mas a madrugada é amena "
                     f"(mínima de {d['tmin_noite']:.0f} °C). "
-                    "Se o calor continuar amanhã, sobe para Calor Nível 2."
+                    "A atenuação noturna ajuda o corpo a se recuperar."
                 ),
             )
     niveis = [d["nivel"] for d in serie]
