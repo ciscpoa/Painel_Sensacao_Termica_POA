@@ -36,24 +36,24 @@ def test_niveis_por_horas_de_utci(pico, horas, nivel):
     assert protocolo.avaliar_dia(dia(pico, horas, tmin_noite=18.0))["nivel"] == nivel
 
 
-def test_horas_nao_consecutivas_nao_ativam_gatilho():
-    # 3 horas não consecutivas >= 34 °C (11h, 13h, 15h) não ativam Calor Nível 3
+def test_horas_nao_consecutivas_tambem_ativam_gatilho():
+    # 3 horas não consecutivas >= 34 °C (11h, 13h, 15h) ativam Calor Nível 3
     df_n3_alt = dia(20.0, 0, tmin_noite=21.0).copy()
     for h in (11, 13, 15):
         df_n3_alt.loc[df_n3_alt["time"].dt.hour == h, "UTCI_MME"] = 35.0
     res_n3 = protocolo.avaliar_dia(df_n3_alt)
     assert res_n3["horas_n3"] == 3
     assert res_n3["horas_n3_consec"] == 1
-    assert res_n3["nivel"] == 1
+    assert res_n3["nivel"] == 3
 
-    # 7 horas não consecutivas >= 28 °C (máx. 3 seguidas) não ativam Calor Nível 2
-    df_n2_alt = dia(20.0, 0, tmin_noite=21.0).copy()
+    # 7 horas não consecutivas >= 28 °C ativam Calor Nível 2
+    df_n2_alt = dia(20.0, 0, tmin_noite=22.5).copy()
     for h in (9, 10, 11, 13, 14, 15, 17):
         df_n2_alt.loc[df_n2_alt["time"].dt.hour == h, "UTCI_MME"] = 29.0
     res_n2 = protocolo.avaliar_dia(df_n2_alt)
     assert res_n2["horas_n2"] == 7
     assert res_n2["horas_n2_consec"] == 3
-    assert res_n2["nivel"] == 1
+    assert res_n2["nivel"] == 2
 
 
 def test_atenuacao_de_nivel3_com_madrugada_fria():
