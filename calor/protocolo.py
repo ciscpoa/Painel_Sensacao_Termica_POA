@@ -1,15 +1,14 @@
-# -*- coding: utf-8 -*-
-"""Lógica do Protocolo de Calor de Porto Alegre (Temporada 2026/2027).
+"""Lógica do Protocolo de Sensação Térmica (Calor) de Porto Alegre 
 
-Regras operacionais com gatilhos em horas consecutivas, trava diária e memória multidiária:
+Regras operacionais com trava diária e memória multidiária:
 1. Nível base de cada dia (24h completas, 00h–23h) pela UTCI do consenso multimodelo
-   (média ECMWF + GFS), exigindo horas consecutivas e filtro noturno (00h–06h) para
-   Calor Nível 2 e Calor Nível 3.
+   (média ECMWF + GFS), exigindo número mínimo de horas no dia acima dos limiares
+   e filtro noturno (00h–06h) para Calor Nível 2 e Calor Nível 3.
 1b. Persistência de Calor Nível 2: com madrugada amena (mínima entre 20 e 22 °C),
    o Calor Nível 2 só vale a partir do 2º dia seguido de calor; com madrugada quente
    (≥ 22 °C), vale já no 1º dia.
 1c. Atenuação de Calor Nível 3 para Calor Nível 2: calor forte pontual (UTCI ≥ 34 °C
-   por até 3 horas consecutivas, pico < 36,5 °C) com recuperação noturna profunda
+   por no máximo 3 horas no dia, pico < 36,5 °C) com recuperação noturna profunda
    (mínima < 18,5 °C) é rebaixado para Calor Nível 2.
 2. Rampa antecipatória: dia em Calor Nível 1 vira Calor Nível 2 se o dia seguinte for
    Calor Nível 3 ou superior e a UTCI máxima do dia for ≥ 30 °C.
@@ -59,11 +58,11 @@ NIVEIS = {
             "Fique de olho em idosos, crianças pequenas e pessoas com doenças crônicas.",
         ],
         "quando": (
-            "Sensação térmica de 32 °C ou mais por 4 horas consecutivas ou de 28 °C por "
-            "7 horas consecutivas (com madrugada quente ≥ 22 °C ou a partir do 2º dia "
-            "seguido), calor forte breve atenuado por madrugada fria (mínima abaixo de "
-            "18,5 °C), preparação antes de Calor Nível 3 ou superior, ou rescaldo após "
-            "dia em Calor Nível 3 ou superior."
+            "Sensação térmica de 32 °C ou mais por 4 horas ou de 28 °C por 7 horas "
+            "no dia (com madrugada quente ≥ 22 °C ou a partir do 2º dia seguido), "
+            "calor forte breve atenuado por madrugada fria (mínima abaixo de 18,5 °C), "
+            "preparação antes de Calor Nível 3 ou superior, ou rescaldo após dia em "
+            "Calor Nível 3 ou superior."
         ),
     },
     3: {
@@ -77,7 +76,7 @@ NIVEIS = {
             "Beba água com frequência.",
         ],
         "quando": (
-            "Sensação térmica de 34 °C ou mais por 3 horas consecutivas ou mais "
+            "Sensação térmica de 34 °C ou mais por 3 horas ou mais no dia "
             "(sem resfriamento noturno suficiente)."
         ),
     },
@@ -92,7 +91,7 @@ NIVEIS = {
             "Não deixe crianças, idosos ou animais em carros fechados.",
         ],
         "quando": (
-            "Sensação térmica de 38 °C ou mais por 3 horas consecutivas ou mais, ou após "
+            "Sensação térmica de 38 °C ou mais por 3 horas ou mais no dia, ou após "
             "3 dias seguidos em Calor Nível 3 mantendo condição de Calor Nível 3 no 4º dia."
         ),
     },
@@ -106,7 +105,7 @@ NIVEIS = {
             "Permaneça em local fresco e siga as orientações da Saúde e da Defesa Civil.",
         ],
         "quando": (
-            "Sensação térmica de 46 °C ou mais por 2 horas consecutivas ou mais, ou após "
+            "Sensação térmica de 46 °C ou mais por 2 horas ou mais no dia, ou após "
             "3 dias seguidos em Calor Nível 4 mantendo condição de Calor Nível 4 no 4º dia."
         ),
     },
@@ -152,7 +151,7 @@ def nivel_horario(utci: np.ndarray) -> np.ndarray:
 
 
 def _max_horas_consecutivas(condicao: np.ndarray, horas: np.ndarray) -> int:
-    """Maior sequência de horas consecutivas (h == h_ant + 1) em que `condicao` é True."""
+    """Diagnóstico auxiliar: maior sequência contínua em que `condicao` é True."""
     max_seq = 0
     atual = 0
     hora_ant: int | None = None
@@ -179,6 +178,11 @@ def avaliar_dia(
     """
     Nível base de um dia a partir do consenso multimodelo
     (colunas UTCI_MME, WBGT_MME, T2M_MME, time).
+
+    Os gatilhos avaliam o total de horas no dia acima de cada limiar (não precisam
+    ser consecutivas). Caso a janela da madrugada (00h–06h) já tenha passado e não
+    esteja no DataFrame, utiliza `tmin_noite_fixa` e evita classificar temperaturas
+    da tarde como madrugada quente.
     """
     dia_ord = dia.sort_values("time")
     utci = dia_ord["UTCI_MME"].to_numpy(dtype=np.float64)
@@ -190,17 +194,19 @@ def avaliar_dia(
     horas_unicas = int(len(np.unique(horas)))
     dia_completo_24h = horas_unicas >= 24
 
-    h_n5_consec = _max_horas_consecutivas(niveis_h == 5, horas)
-    h_n4_consec = _max_horas_consecutivas(niveis_h >= 4, horas)
-    h_n3_consec = _max_horas_consecutivas(niveis_h >= 3, horas)
-    h_n2_consec = _max_horas_consecutivas(niveis_h >= 2, horas)
-    h_32_consec = _max_horas_consecutivas(utci >= 32.0, horas)
-
+    # Totais diários usados nos gatilhos (não exigem consecutividade)
     h_n5 = int(np.sum(niveis_h == 5))
     h_n4 = int(np.sum(niveis_h >= 4))
     h_n3 = int(np.sum(niveis_h >= 3))
     h_n2 = int(np.sum(niveis_h >= 2))
     h_32 = int(np.sum(utci >= 32.0))
+
+    # Métricas consecutivas mantidas apenas para diagnóstico/compatibilidade
+    h_n5_consec = _max_horas_consecutivas(niveis_h == 5, horas)
+    h_n4_consec = _max_horas_consecutivas(niveis_h >= 4, horas)
+    h_n3_consec = _max_horas_consecutivas(niveis_h >= 3, horas)
+    h_n2_consec = _max_horas_consecutivas(niveis_h >= 2, horas)
+    h_32_consec = _max_horas_consecutivas(utci >= 32.0, horas)
 
     pico_utci = float(np.max(utci))
     pico_temp = float(np.max(t2m))
@@ -222,19 +228,19 @@ def avaliar_dia(
     noite_quente = madrugada_valida and (tmin_noite >= 22.0)
     recuperacao_plena = madrugada_valida and (tmin_noite < 20.0)
     recuperacao_profunda = madrugada_valida and (tmin_noite < 18.5)
-    carga_n2 = (h_32_consec >= 4) or (h_n2_consec >= 7)
+    carga_n2 = (h_32 >= 4) or (h_n2 >= 7)
     tipo_n2 = None
 
-    if h_n5_consec >= 2:
+    if h_n5 >= 2:
         nivel = 5
-        gatilho = f"UTCI ≥46°C por {h_n5_consec}h consecutivas (≥2h)"
-        motivo = f"Sensação térmica de 46 °C ou mais por {h_n5_consec} horas consecutivas."
-    elif h_n4_consec >= 3:
+        gatilho = f"UTCI ≥46°C por {h_n5}h (≥2h)"
+        motivo = f"Sensação térmica de 46 °C ou mais por {h_n5} horas."
+    elif h_n4 >= 3:
         nivel = 4
-        gatilho = f"UTCI ≥38°C por {h_n4_consec}h consecutivas (≥3h)"
-        motivo = f"Sensação térmica de 38 °C ou mais por {h_n4_consec} horas consecutivas."
-    elif h_n3_consec >= 3:
-        n3_marginal = (h_n3_consec <= 3) and (pico_utci < 36.5)
+        gatilho = f"UTCI ≥38°C por {h_n4}h (≥3h)"
+        motivo = f"Sensação térmica de 38 °C ou mais por {h_n4} horas."
+    elif h_n3 >= 3:
+        n3_marginal = (h_n3 <= 3) and (pico_utci < 36.5)
 
         if recuperacao_profunda and n3_marginal:
             nivel = 2
@@ -244,14 +250,14 @@ def avaliar_dia(
                 f"({tmin_noite:.1f}°C <18.5°) compensa pico breve"
             )
             motivo = (
-                f"Calor forte à tarde ({h_n3_consec}h consecutivas com sensação ≥34 °C), "
+                f"Calor forte à tarde ({h_n3}h com sensação ≥34 °C), "
                 f"mas a madrugada bem fria (mínima de {tmin_noite:.0f} °C) permitiu "
                 "excelente recuperação física."
             )
         else:
             nivel = 3
-            gatilho = f"UTCI ≥34°C por {h_n3_consec}h consecutivas (≥3h)"
-            motivo = f"Sensação térmica de 34 °C ou mais por {h_n3_consec} horas consecutivas."
+            gatilho = f"UTCI ≥34°C por {h_n3}h (≥3h)"
+            motivo = f"Sensação térmica de 34 °C ou mais por {h_n3} horas."
     elif carga_n2:
         if recuperacao_plena:
             nivel = 1
@@ -264,24 +270,18 @@ def avaliar_dia(
             nivel = 2
             gatilho = (
                 f"Calor Nível 2: noite quente ({tmin_noite:.1f}°C) + "
-                f"calor ({h_32_consec}h consec. ≥32° | {h_n2_consec}h consec. ≥28°)"
+                f"calor ({h_32}h ≥32° | {h_n2}h ≥28°)"
             )
             motivo = f"Calor durante o dia e madrugada quente (mínima de {tmin_noite:.0f} °C)."
             tipo_n2 = "noite_quente"
         else:
             nivel = 2
-            gatilho = (
-                f"Calor Nível 2 potencial ({h_32_consec}h consec. ≥32° | "
-                f"{h_n2_consec}h consec. ≥28°)"
-            )
-            motivo = (
-                f"Calor prolongado: sensação térmica de 28 °C ou mais por "
-                f"{h_n2_consec} horas consecutivas."
-            )
+            gatilho = f"Calor Nível 2 potencial ({h_32}h ≥32° | {h_n2}h ≥28°)"
+            motivo = f"Calor prolongado: sensação térmica de 28 °C ou mais por {h_n2} horas."
             tipo_n2 = "potencial"
     else:
         nivel = 1
-        gatilho = "Calor Nível 1 (Carga consecutiva insuficiente para Calor Nível 2)"
+        gatilho = "Calor Nível 1 (Carga insuficiente para Calor Nível 2)"
         motivo = "Sem calor intenso prolongado previsto."
 
     limiar = max(2, nivel)
