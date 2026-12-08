@@ -1,4 +1,4 @@
-# Protocolo de Calor — Porto Alegre
+# Painel de Sensação Térmica de Porto Alegre
 
 Painel público com a previsão diária do PoaClima/Catavento e os alertas de calor para os próximos
 5 dias, pelos gatilhos do Protocolo de Calor de Porto Alegre (Temporada 2026/2027). A página fica
