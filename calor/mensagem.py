@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Mensagem de calor para as equipes de saúde que trabalham na rua (hoje + 2 dias).
 
 gerar_mensagem.py grava o PDF (A4, com senha opcional) e o texto do WhatsApp em
@@ -60,18 +59,15 @@ ORIENTACOES_NIVEL = {
         "Evite atividades ao sol das 10h às 16h; faça as visitas no início da manhã e no fim da tarde.",
         "Em campo, a cada 45 minutos de trabalho, faça 15 minutos de pausa na sombra.",
         "Beba um copo de água a cada 15 a 20 minutos e use os EPIs.",
-        "Faça busca ativa dos usuários mais vulneráveis do território, por visita ou telefone.",
     ],
     4: [
         "Trabalho externo pesado suspenso; mantenha só as visitas prioritárias, fora do horário crítico.",
         "Prefira o contato por telefone com os usuários vulneráveis.",
-        "Oriente e encaminhe idosos, pessoas em situação de rua e outros vulneráveis para abrigos ou locais climatizados.",
         "Em campo, faça pausas frequentes na sombra ou em local climatizado e tenha água sempre à mão.",
     ],
     5: [
         "Atividades externas suspensas (interdição geral).",
         "Siga as orientações da SMS, em alerta máximo, e da Defesa Civil.",
-        "Em campo, só as ações de resposta definidas pela SMS, em dupla e com água.",
     ],
 }
 
@@ -169,7 +165,7 @@ def rotulo_dia(data_iso: str, hoje: date) -> str:
         return "Hoje"
     if d == hoje + timedelta(days=1):
         return "Amanhã"
-    return ["Segunda", "Terça", "Quarta", "Quinta", "Sábado" if d.weekday() == 5 else "Sexta", "Sábado", "Domingo"][d.weekday()]
+    return ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"][d.weekday()]
 
 
 def resumir_dia(dia: dict, horario: dict, hoje: date) -> dict[str, Any]:
@@ -267,7 +263,7 @@ def montar_resumo(previsao: dict, hoje: date, quantidade: int = 3) -> dict[str, 
                 {"data": d["data"], "rotulo": d["rotulo"], "texto": d["janela_critica"]}
                 for d in membros if d["janela_critica"]
             ],
-            "orientacoes": ORIENTACOES_NIVEL[nivel],
+            "orientacoes": list(dict.fromkeys(ORIENTACOES_NIVEL[nivel])),
         })
 
     return {
@@ -383,7 +379,6 @@ def texto_whatsapp(resumo: dict) -> str:
     linhas.append("*👷 ORIENTAÇÕES PARA AS EQUIPES DE CAMPO*")
     for g in resumo["orientacoes"]:
         linhas.append(f"{g['emoji']} *{g['nome']}* · {_juntar(g['rotulos'])}")
-        linhas.append(f"_{g['acao']}_")
         if g["horarios"]:
             linhas.append("Horário crítico: " + "; ".join(f"{h['rotulo']} {h['texto']}" for h in g["horarios"]) + ".")
         linhas += [f"• {o}" for o in g["orientacoes"]]
@@ -419,7 +414,7 @@ def texto_markdown(resumo: dict) -> str:
         )
     linhas += ["", "### Orientações para as equipes de campo", ""]
     for g in resumo["orientacoes"]:
-        linhas.append(f"**{g['nome']}** · {_juntar(g['rotulos'])} · _{g['acao']}_")
+        linhas.append(f"**{g['nome']}** · {_juntar(g['rotulos'])}")
         if g["horarios"]:
             linhas.append("")
             linhas.append("Horário crítico: " + "; ".join(f"{h['rotulo']} {h['texto']}" for h in g["horarios"]) + ".")
@@ -463,7 +458,7 @@ def pagina_html(resumo: dict, texto_zap: str) -> str:
         itens = "".join(f"<li>{e(o)}</li>" for o in g["orientacoes"])
         blocos.append(
             f'<div style="border-left:6px solid {g["cor"]};padding:8px 14px;margin:12px 0;background:#f9fafb">'
-            f'<p style="margin:0;font-weight:700">{e(cabeca)}</p><p style="margin:2px 0;font-style:italic;color:#4b5563">{e(g["acao"])}</p>'
+            f'<p style="margin:0;font-weight:700">{e(cabeca)}</p>'
             f'{horarios}<ul style="margin:6px 0 0;padding-left:20px">{itens}</ul></div>'
         )
     zap_js = json.dumps(texto_zap, ensure_ascii=False)
@@ -584,7 +579,7 @@ def gerar_imagem(resumo: dict, destino: Path, largura: int = 1080) -> Path:
             itens = []
             cabeca = f"{g['nome']} · {_juntar(g['rotulos'])}"
             titulo = _quebrar(rascunho, cabeca, f_cel_b, util - 30)
-            horarios = _quebrar(rascunho, g["acao"], f_item, util - 30)
+            horarios = []
             if g["horarios"]:
                 horarios += _quebrar(rascunho, "Horário crítico: " + "; ".join(
                     f"{h['rotulo']} {h['texto']}" for h in g["horarios"]) + ".", f_item, util - 30)
@@ -822,14 +817,14 @@ def gerar_pdf(resumo: dict, destino: Path, senha: str | None = None) -> Path:
     for g in orientacoes_ordenadas:
         conteudo = [
             Paragraph(f"Calor Nível {g['nivel']} · {e(_juntar(g['rotulos']))}", st["grupo"]),
-            Paragraph(f"<i>{e(g['acao'])}</i>", st["acao"]),
         ]
         if g["horarios"]:
             conteudo.append(Paragraph(
                 "Horário crítico: <b>" + e("; ".join(f"{h['rotulo']} {h['texto']}" for h in g["horarios"])) + "</b>",
                 st["acao"],
             ))
-        conteudo += [Paragraph(e(o), st["item"], bulletText="•") for o in g["orientacoes"]]
+        orientacoes_unicas = list(dict.fromkeys(g["orientacoes"]))
+        conteudo += [Paragraph(e(o), st["item"], bulletText="•") for o in orientacoes_unicas]
         caixa = Table([[conteudo]], colWidths=[180 * mm])
         caixa.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f9fafb")),
