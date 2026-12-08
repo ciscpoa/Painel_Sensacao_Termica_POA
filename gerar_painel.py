@@ -1,7 +1,7 @@
 """Gera os dados de previsão do painel público do Protocolo de Calor de Porto Alegre.
 
-Coleta a previsão diária pública do PoaClima/Catavento, as séries ECMWF/IFS e NOAA/GFS via
-Open-Meteo e os avisos meteorológicos do INMET.
+Coleta a previsão diária pública do PoaClima/Catavento e as séries ECMWF/IFS e NOAA/GFS via
+Open-Meteo.
 
 A coleta das 10 estações Helper, o cálculo de UTCI/Tmrt das estações e a associação das
 subprefeituras são executados separadamente por atualizar_estacoes.py, com atualização
@@ -33,7 +33,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 
-from calor import inmet, poaclima, previsao, protocolo
+from calor import poaclima, previsao, protocolo
 
 AQUI = Path(__file__).resolve().parent
 SAIDA = AQUI / "docs" / "dados"
@@ -405,13 +405,6 @@ def main() -> None:
         print(f"Aviso: ensemble indisponível ({erro})", file=sys.stderr)
         nmep, ensemble_ok = {"ecmwf": {}, "gfs": {}}, False
 
-    print("Coletando avisos meteorológicos do INMET para Porto Alegre...")
-    try:
-        avisos_inmet = inmet.coletar_alertas_inmet()
-    except Exception as erro:
-        print(f"Aviso: coleta do INMET indisponível ({erro})", file=sys.stderr)
-        avisos_inmet = {"alertas": [], "alertas_futuros": [], "max_severidade": None, "fonte": "api", "consultado": False}
-
     # Executa o protocolo completo com congelamento de horas passadas (hora < agora.hour),
     # memória de até 4 dias anteriores e trava diária anti-retroatividade.
     diagnosticos = protocolo.executar_protocolo_completo(
@@ -546,7 +539,6 @@ def main() -> None:
             "previsao_diaria": poaclima.FONTE if poaclima_ok else "ECMWF/IFS e NOAA/GFS (contingência)",
             "sensacao_alertas_e_series": "ECMWF/IFS e NOAA/GFS, via Open-Meteo",
             "uv": "NOAA/GFS, via Open-Meteo",
-            "avisos_meteorologicos": "INMET (apiprevmet3.inmet.gov.br)",
         },
         "poaclima": {
             "url": poaclima.URL_PAINEL,
@@ -554,7 +546,6 @@ def main() -> None:
             "coletado_em": clima_poa["coletado_em"],
             "disponivel": poaclima_ok,
         },
-        "inmet": avisos_inmet,
         "uv_fonte": "NOAA/GFS, via Open-Meteo",
         "dias": saida_dias,
         "dias_anteriores": anteriores,
