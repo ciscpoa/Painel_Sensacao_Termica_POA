@@ -23,7 +23,7 @@ from typing import Any
 
 URL_PAINEL = "https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/"
 URL_MENSAGEM = URL_PAINEL + "mensagem/"
-FONTE_ORIENTACOES = "Protocolo de Calor de Porto Alegre (Temporada 2026/2027)"
+FONTE_ORIENTACOES = "Painel de Sensação Térmica de Porto Alegre"
 
 DIAS_CURTOS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
@@ -752,7 +752,7 @@ def gerar_pdf(resumo: dict, destino: Path, senha: str | None = None) -> Path:
     titulo_pdf = f"Previsão e recomendações para {periodo_br} · Porto Alegre"
 
     historia = [
-        Paragraph("Informativo de Sensação Térmica", st["selo"]),
+        Paragraph("Aviso de Sensação Térmica", st["selo"]),
         Spacer(1, 2 * mm),
         Paragraph(titulo_pdf, st["titulo"]),
         Spacer(1, 5 * mm),
