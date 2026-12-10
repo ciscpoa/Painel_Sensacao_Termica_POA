@@ -295,8 +295,8 @@ def avaliar_dia(
         if recuperacao_plena:
             nivel = 1
             gatilho = (
-                f"Calor Nível 2 atenuado por {rotulo_noite} fresca "
-                f"({tmin_recuperacao:.1f}°C <20°)"
+                f"Calor Nível 2 atenuado por noite fresca "
+                f"({rotulo_noite} {tmin_recuperacao:.1f}°C <20°)"
             )
             motivo = (
                 f"Calor durante o dia, mas a {rotulo_noite} fresca "
@@ -305,7 +305,7 @@ def avaliar_dia(
         elif noite_quente:
             nivel = 2
             gatilho = (
-                f"Calor Nível 2: {rotulo_noite} quente ({tmin_recuperacao:.1f}°C) + "
+                f"Calor Nível 2: noite quente ({rotulo_noite} {tmin_recuperacao:.1f}°C) + "
                 f"calor ({h_32}h ≥32° | {h_n2}h ≥28°)"
             )
             motivo = (
