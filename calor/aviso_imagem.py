@@ -9,21 +9,12 @@ from __future__ import annotations
 import base64
 import html
 import json
-from datetime import datetime
 from pathlib import Path
 from string import Template
 from typing import Any
-from zoneinfo import ZoneInfo
 
 RAIZ = Path(__file__).resolve().parents[1]
 LARGURA = 1080
-NOMES_NIVEL = {
-    1: "Normalidade",
-    2: "Atenção",
-    3: "Alerta",
-    4: "Perigo",
-    5: "Emergência",
-}
 CORES_NIVEL = {
     1: ("#147D55", "#E5F6ED"),
     2: ("#8A5A00", "#FFF3C4"),
@@ -60,14 +51,6 @@ def _hora(valor: str | None) -> str:
         return "n/d"
     hh, _, mm = str(valor).partition(":")
     return f"{hh}h" if mm in ("", "00") else f"{hh}h{mm}"
-
-
-def _gerado_em(resumo: dict) -> str:
-    try:
-        data = datetime.fromisoformat(resumo["gerado_em"])
-        return data.strftime("%d/%m/%Y às %H:%M")
-    except (KeyError, TypeError, ValueError):
-        return datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y às %H:%M")
 
 
 def _juntar(itens: list[str]) -> str:
@@ -114,9 +97,8 @@ def _linha_dia(dia: dict) -> str:
         <div class="day-label">{_e(dia['rotulo'])}</div>
         <div class="day-date">{_e(dia['dia_curto'])} · {_e(dia['ddmm'])}</div>
         <div class="level-pill" style="color:{cor};background:{fundo};border-color:{cor}33">
-          NÍVEL {nivel}
+          CALOR NÍVEL {nivel}
         </div>
-        <div class="level-name" style="color:{cor}">{_e(NOMES_NIVEL[nivel])}</div>
       </div>
       {_temp(dia['sensacao_min'], dia['h_min'], 'minimum')}
       {_temp(dia['sensacao_max'], dia['h_max'], 'maximum')}
@@ -152,7 +134,7 @@ def _bloco_orientacao(grupo: dict) -> str:
     <article class="guidance-card" style="border-left-color:{cor};background:linear-gradient(110deg,{fundo} 0%,#FFFFFF 38%)">
       <div class="guidance-head">
         <div>
-          <div class="guidance-level" style="color:{cor}">NÍVEL {nivel} · {_e(NOMES_NIVEL[nivel]).upper()}</div>
+          <div class="guidance-level" style="color:{cor}">CALOR NÍVEL {nivel}</div>
           <div class="guidance-days">{_e(dias)}</div>
         </div>
         <div class="guidance-number" style="color:{cor};background:{fundo}">{nivel}</div>
@@ -235,8 +217,8 @@ h1{margin:0;max-width:850px;font-family:IBMPlex,PublicSans,sans-serif;font-size:
 .pin{display:inline-grid;place-items:center;width:31px;height:31px;border:2px solid #FFD889;border-radius:50% 50% 50% 8%;transform:rotate(-45deg)}
 .pin:after{content:"";width:8px;height:8px;border-radius:50%;background:#FFD889}
 .location span:last-child{transform:translateY(1px)}
-.sun{position:absolute;z-index:1;right:48px;bottom:30px;width:160px;height:160px;opacity:.94;filter:drop-shadow(0 0 16px #FFD17120)}
-.sun svg{display:block;width:100%;height:100%}
+.hero-symbol{position:absolute;z-index:1;right:48px;bottom:30px;width:170px;height:170px;opacity:.88;filter:drop-shadow(0 0 16px #FFD17118)}
+.hero-symbol svg{display:block;width:100%;height:100%}
 main{padding:34px 44px 44px}
 .card{background:#FFF;border:1px solid #DDE3E1;border-radius:28px;box-shadow:0 12px 34px #193D4B0D}
 .forecast{padding:28px 30px 10px}
@@ -250,7 +232,6 @@ main{padding:34px 44px 44px}
 .day-label{font-family:IBMPlex,PublicSans,sans-serif;font-size:38px;font-weight:750;line-height:1.03;letter-spacing:-.8px;color:#102F3B}
 .day-date{margin-top:7px;font-size:25px;font-weight:500;color:#62767E;text-transform:capitalize}
 .level-pill{display:inline-block;margin-top:16px;padding:7px 12px 6px;border:1px solid;border-radius:999px;font-size:19px;font-weight:850;line-height:1;letter-spacing:1px}
-.level-name{margin-top:7px;font-size:20px;font-weight:700;line-height:1.1}
 .temp{text-align:center;padding-top:4px}
 .temp-value{white-space:nowrap;font-family:IBMPlex,PublicSans,sans-serif;font-size:51px;font-weight:760;line-height:1;letter-spacing:-2px;color:#153845}
 .temp-value span{display:inline-block;margin-left:2px;font-family:PublicSans,Arial,sans-serif;font-size:25px;font-weight:700;letter-spacing:-.8px;vertical-align:top;transform:translateY(4px)}
@@ -282,7 +263,7 @@ main{padding:34px 44px 44px}
 .guidance-list{display:grid;gap:12px;margin:19px 0 0;padding:0;list-style:none}
 .guidance-list li{display:grid;grid-template-columns:29px minmax(0,1fr);gap:10px;align-items:start;font-size:27px;font-weight:500;line-height:1.28;letter-spacing:-.15px;color:#183640}
 .check{display:grid;place-items:center;width:26px;height:26px;margin-top:3px;border-radius:50%;background:#153E4C;color:#FFF;font-size:17px;font-weight:900}
-.alert-card{margin-top:32px;padding:30px;border:1px solid #8A293B;border-radius:28px;background:linear-gradient(135deg,#6F1F31,#922C3D);color:#FFF;box-shadow:0 14px 32px #6F1F3125}
+.alert-card{margin-top:32px;padding:30px;border:1px solid #A85F69;border-radius:28px;background:linear-gradient(135deg,#96515D,#AD6570);color:#FFF;box-shadow:0 8px 22px #7D3F4715}
 .alert-title-row{display:flex;align-items:center;gap:18px}
 .alert-icon{display:grid;place-items:center;flex:0 0 auto;width:64px;height:64px;border:4px solid #FFD5B0;border-radius:50%;color:#FFD5B0;font-family:IBMPlex,sans-serif;font-size:46px;font-weight:800;line-height:1}
 .alert-kicker{color:#FFD5B0;font-size:18px;font-weight:800;letter-spacing:1.6px}
@@ -291,7 +272,7 @@ main{padding:34px 44px 44px}
 .first-aid{margin-top:22px;padding:18px 20px;border-radius:18px;background:#FFF7EA;color:#402B25}
 .first-aid-label{color:#9C3825;font-size:19px;font-weight:850;letter-spacing:1.5px}
 .first-aid p{margin:7px 0 0;font-size:27px;font-weight:600;line-height:1.3}
-.emergency{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-top:20px;padding:21px 22px;border:2px solid #FFB49E;border-radius:20px;background:#4D1020}
+.emergency{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-top:20px;padding:21px 22px;border:2px solid #E2ABB0;border-radius:20px;background:#713844}
 .emergency-text{display:flex;flex-direction:column;gap:7px}
 .emergency-text span{color:#FFD4C8;font-size:20px;font-weight:800;letter-spacing:.7px}
 .emergency-text strong{font-size:30px;line-height:1.05}
@@ -299,9 +280,6 @@ main{padding:34px 44px 44px}
 .samu{flex:0 0 auto;min-width:188px;padding-left:22px;border-left:1px solid #FFFFFF38;text-align:center}
 .samu span{display:block;color:#FFD4C8;font-size:23px;font-weight:800;letter-spacing:2px}
 .samu strong{display:block;font-family:IBMPlex,PublicSans,sans-serif;font-size:72px;font-weight:850;line-height:.95;letter-spacing:-2px}
-.footer{padding:22px 7px 0;color:#5C6E74;font-size:19px;line-height:1.4}
-.footer strong{color:#344E57}
-.footer div+div{margin-top:6px}
 </style>
 </head>
 <body>
@@ -320,10 +298,11 @@ main{padding:34px 44px 44px}
       <div class="date-range">$periodo</div>
       <div class="location"><span class="pin"></span><span>$local</span></div>
     </div>
-    <div class="sun" aria-hidden="true"><svg viewBox="0 0 160 160" xmlns="http://www.w3.org/2000/svg">
-      <g fill="none" stroke="#FFD171" stroke-width="8" stroke-linecap="round">
-        <circle cx="80" cy="80" r="39"></circle>
-        <path d="M80 5v18M80 137v18M5 80h18M137 80h18M27 27l13 13M120 120l13 13M27 133l13-13M120 40l13-13"></path>
+    <div class="hero-symbol" aria-hidden="true"><svg viewBox="0 0 180 180" xmlns="http://www.w3.org/2000/svg">
+      <g fill="none" stroke="#FFD171" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M30 71 L112 31 Q124 25 124 39 L124 135 Q124 149 112 143 L30 105 Z" fill="#FFD17110"></path>
+        <path d="M45 110 L58 151 Q62 164 75 159 L88 154"></path>
+        <path d="M143 59 Q158 87 143 115 M155 46 Q178 87 155 128"></path>
       </g>
     </svg></div>
   </header>
@@ -339,11 +318,6 @@ main{padding:34px 44px 44px}
     <div class="section-title"><span class="section-number">✓</span><h2>Orientações para as equipes de campo</h2></div>
     <section class="guidance-stack">$orientacoes</section>
     $alerta
-    <footer class="footer">
-      <div><strong>Orientações:</strong> Protocolo de Calor de Porto Alegre. <strong>Previsão:</strong> $fonte_previsao.</div>
-      <div>Dados atualizados em $gerado_em · Elaboração: CISC Porto Alegre.</div>
-      <div>Painel: $url_painel</div>
-    </footer>
   </main>
 </div>
 </body>
@@ -368,9 +342,6 @@ def montar_html(resumo: dict) -> str:
         "dias": "".join(_linha_dia(d) for d in dias),
         "orientacoes": "".join(_bloco_orientacao(g) for g in orientacoes),
         "alerta": _bloco_alerta(resumo),
-        "fonte_previsao": _e(resumo["fonte_previsao"]),
-        "gerado_em": _e(_gerado_em(resumo)),
-        "url_painel": _e(resumo["url_painel"]),
     })
     return _TEMPLATE.substitute(valores)
 
