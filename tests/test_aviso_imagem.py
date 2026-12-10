@@ -25,9 +25,13 @@ def test_html_tem_cabecalho_tres_dias_orientacoes_e_emergencia():
     assert '<div class="date-range">09/12/2026 até 11/12/2026</div>' in pagina
     assert "Porto Alegre" in pagina
     assert pagina.count('class="day-row"') == 3
-    assert "NÍVEL 3 · ALERTA" in pagina
-    assert "NÍVEL 2 · ATENÇÃO" in pagina
-    assert "NÍVEL 1 · NORMALIDADE" in pagina
+    assert "CALOR NÍVEL 3" in pagina
+    assert "CALOR NÍVEL 2" in pagina
+    assert "CALOR NÍVEL 1" in pagina
+    assert "NÍVEL 3 · ALERTA" not in pagina
+    assert "NÍVEL 2 · ATENÇÃO" not in pagina
+    assert "NÍVEL 1 · NORMALIDADE" not in pagina
+    assert 'class="level-name"' not in pagina
     assert "Evite atividades ao sol das 10h às 16h" in pagina
     assert "Beba um copo de água a cada 15 a 20 minutos" in pagina
     assert "Atividades externas na rotina normal." in pagina
@@ -41,6 +45,15 @@ def test_html_e_autonomo_e_usa_recursos_incorporados():
     assert "data:image/png;base64," in pagina
     assert "<script" not in pagina
     assert "https://fonts." not in pagina
+
+
+def test_rodape_e_sol_foram_removidos():
+    pagina = montar_html(resumo_tres_niveis())
+    assert "<footer" not in pagina
+    assert "Dados atualizados em" not in pagina
+    assert "Painel:" not in pagina
+    assert 'class="sun"' not in pagina
+    assert 'class="hero-symbol"' in pagina
 
 
 def test_divisao_dos_sinais_preserva_as_tres_orientacoes():
