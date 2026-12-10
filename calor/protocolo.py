@@ -15,20 +15,18 @@ Regras operacionais com trava diária, histerese e memória multidiária:
 1c. Atenuação de Calor Nível 3 para Calor Nível 2: calor forte pontual (UTCI ≥ 34 °C
     por no máximo 3 horas no dia, pico < 36,5 °C) com recuperação noturna profunda
     (mínima < 18,5 °C) é rebaixado para Calor Nível 2.
-2. Rampa antecipatória: dia em Calor Nível 1 vira Calor Nível 2 se o dia seguinte for
-   Calor Nível 3 ou superior e a UTCI máxima do dia for ≥ 30 °C.
-3. Acúmulo cumulativo:
+2. Acúmulo cumulativo:
    - 3 dias seguidos em Calor Nível 3+, se o 4º dia também for Calor Nível 3 → Calor Nível 4;
    - 3 dias seguidos em Calor Nível 4+, se o 4º dia também for Calor Nível 4 → Calor Nível 5.
    Se o dia seguinte tiver nível mais baixo, o acúmulo é interrompido e não se aplica.
-4. Rescaldo: depois de um dia em Calor Nível 3 ou superior, um dia que cairia para
-   Calor Nível 1 permanece em Calor Nível 2.
-5. Estabilidade operacional:
+   (Dias seguidos em Calor Nível 2 permanecem em Calor Nível 2.)
+3. Estabilidade operacional:
    - Hoje (D+0): horas passadas (hora < hora_atual) são congeladas e reinjetadas caso
      ausentes no feed novo; o nível emitido para Hoje nunca é rebaixado no decorrer do dia,
      e só pode subir se ainda houver horas críticas no presente/futuro (hora >= hora_atual).
    - Próximos dias (D+1..D+4): histerese assimétrica com banda morta e confirmação em
      rodadas consecutivas antes de rebaixar um nível já anunciado.
+Por fim, o horário crítico é recalculado para o nível final do dia.
 """
 from __future__ import annotations
 
@@ -68,9 +66,8 @@ NIVEIS = {
             "Sensação térmica de 32 °C ou mais por 4 horas ou mais no dia "
             "(sem noite seguinte fresca abaixo de 20 °C); ou de 28 °C por 7 horas "
             "com noite seguinte quente (≥ 22 °C) ou a partir do 2º dia seguido com "
-            "noite amena (20 a 22 °C); calor forte breve atenuado por noite fria "
-            "(< 18,5 °C); preparação antes de Calor Nível 3 ou superior; ou rescaldo "
-            "após dia em Calor Nível 3 ou superior."
+            "noite amena (20 a 22 °C); ou calor forte breve atenuado por noite fria "
+            "(< 18,5 °C)."
         ),
     },
     3: {
@@ -388,7 +385,7 @@ def aplicar_regras_multidiarias(
     diagnosticos: list[dict],
     historico_anterior: list[dict] | None = None,
 ) -> list[dict]:
-    """Persistência de N2 prolongado, rampa antecipatória, acúmulo cumulativo e rescaldo."""
+    """Persistência de N2 prolongado e acúmulo cumulativo (N3→N4 e N4→N5)."""
     hist = [dict(h) for h in (historico_anterior or [])]
     n_hist = len(hist)
     serie = hist + diagnosticos
@@ -415,23 +412,8 @@ def aplicar_regras_multidiarias(
                     "A atenuação noturna ajuda o corpo a se recuperar."
                 ),
             )
-    niveis = [d["nivel"] for d in serie]
 
-    # Passo 2: rampa antecipatória (olha o nível do dia seguinte)
-    for i in range(n_hist, n - 1):
-        hoje, amanha = serie[i], serie[i + 1]
-        if amanha["nivel"] >= 3 and niveis[i] == 1 and hoje["pico_utci"] >= 30.0:
-            niveis[i] = 2
-            hoje.update(
-                nivel=2,
-                gatilho=(
-                    f"Rampa: Calor Nível 3 ou superior iminente em D+1 "
-                    f"(Pico {hoje['pico_utci']:.1f}°C)"
-                ),
-                motivo="Preparação: o dia seguinte deve ter calor forte.",
-            )
-
-    # Passo 3: acúmulo cumulativo (N3→N4 e N4→N5; sem promoção em desaceleração)
+    # Passo 2: acúmulo cumulativo (N3→N4 e N4→N5; sem promoção em desaceleração)
     pre_acumulo = [int(d.get("nivel_pre_acumulo", d["nivel"])) for d in serie]
     for i, d in enumerate(serie):
         d["nivel_pre_acumulo"] = pre_acumulo[i]
@@ -448,28 +430,16 @@ def aplicar_regras_multidiarias(
             continue
 
         if niv == 3 and c3 > 3:
-            niveis[i] = 4
             serie[i].update(
                 nivel=4,
                 gatilho=f"Acúmulo: 3d anteriores + 4º dia em Calor Nível 3 ({c3}d seguidos)",
                 motivo=f"Calor acumulado: {c3} dias seguidos em Calor Nível 3.",
             )
         elif niv == 4 and c4 > 3:
-            niveis[i] = 5
             serie[i].update(
                 nivel=5,
                 gatilho=f"Acúmulo: 3d anteriores + 4º dia em Calor Nível 4 ({c4}d seguidos)",
                 motivo=f"Calor acumulado: {c4} dias seguidos em Calor Nível 4.",
-            )
-
-    # Passo 4: rescaldo (histerese da desescalada)
-    for i in range(max(1, n_hist), n):
-        if niveis[i - 1] >= 3 and niveis[i] == 1:
-            niveis[i] = 2
-            serie[i].update(
-                nivel=2,
-                gatilho="Rescaldo: D-1 em Calor Nível 3+ (Lag biometeorológico)",
-                motivo="Recuperação: o dia anterior teve calor forte, e o corpo ainda precisa de cuidado.",
             )
 
     for d in diagnosticos:
