@@ -61,6 +61,10 @@ def _juntar(itens: list[str]) -> str:
     return ", ".join(itens[:-1]) + " e " + itens[-1]
 
 
+def _dia_semana(data_iso: str) -> str:
+    return DIAS_SEMANA[date.fromisoformat(data_iso).weekday()]
+
+
 def _temp(valor: int | None, hora: str | None, classe: str = "") -> str:
     if valor is None:
         numero = '<div class="temp-value missing">n/d</div>'
@@ -93,12 +97,11 @@ def _linha_dia(dia: dict) -> str:
     cor, fundo = CORES_NIVEL[nivel]
     horas = int(dia["horas_calor"])
     rotulo_horas = f"{horas} hora" if horas in (0, 1) else f"{horas} horas"
-    dia_semana = DIAS_SEMANA[date.fromisoformat(dia["data"]).weekday()]
+    dia_semana = _dia_semana(dia["data"])
     return f"""
     <article class="day-row">
       <div class="day-meta">
         <div class="day-label">{dia_semana}</div>
-        <div class="day-date">{_e(dia['dia_curto'])} · {_e(dia['ddmm'])}</div>
         <div class="level-pill" style="color:{cor};background:{fundo};border-color:{cor}33">
           CALOR NÍVEL {nivel}
         </div>
@@ -116,7 +119,7 @@ def _linha_dia(dia: dict) -> str:
 def _bloco_orientacao(grupo: dict) -> str:
     nivel = int(grupo["nivel"])
     cor, fundo = CORES_NIVEL[nivel]
-    dias = _juntar(grupo["rotulos"])
+    dias = _juntar([_dia_semana(data) for data in grupo["dias"]])
     itens = "".join(
         '<li><span class="check" aria-hidden="true">✓</span>'
         f'<span>{_e(texto)}</span></li>'
@@ -128,7 +131,7 @@ def _bloco_orientacao(grupo: dict) -> str:
         if "sem janela" not in str(h.get("texto", "")).lower()
     ]
     if janelas_ativas:
-        texto = "; ".join(f"{h['rotulo']}: {h['texto']}" for h in janelas_ativas)
+        texto = "; ".join(f"{_dia_semana(h['data'])}: {h['texto']}" for h in janelas_ativas)
         horarios = (
             '<div class="critical"><span class="clock" aria-hidden="true">◷</span>'
             f'<div><strong>Horário crítico</strong><br>{_e(texto)}</div></div>'
@@ -232,7 +235,6 @@ main{padding:34px 44px 44px}
 .day-row{align-items:start;padding:27px 0 28px;border-bottom:1px solid #DFE6E5}
 .day-row:last-child{border-bottom:0}
 .day-label{font-family:IBMPlex,PublicSans,sans-serif;font-size:38px;font-weight:750;line-height:1.03;letter-spacing:-.8px;color:#102F3B}
-.day-date{margin-top:7px;font-size:25px;font-weight:500;color:#62767E;text-transform:capitalize}
 .level-pill{display:inline-block;margin-top:16px;padding:7px 12px 6px;border:1px solid;border-radius:999px;font-size:19px;font-weight:850;line-height:1;letter-spacing:1px}
 .temp{text-align:center;padding-top:4px}
 .temp-value{white-space:nowrap;font-family:IBMPlex,PublicSans,sans-serif;font-size:51px;font-weight:760;line-height:1;letter-spacing:-2px;color:#153845}
