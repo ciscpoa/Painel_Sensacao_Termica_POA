@@ -1,0 +1,3 @@
+# Renderização do aviso em HTML/CSS para PNG. Versão validada com Python 3.14.
+playwright==1.62.0
+# Pillow já consta em requirements.txt e é usado para validar o arquivo gerado.
