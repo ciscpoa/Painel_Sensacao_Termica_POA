@@ -56,6 +56,16 @@ def test_rodape_e_sol_foram_removidos():
     assert 'class="hero-symbol"' in pagina
 
 
+def test_sensacao_sem_sigla_limites_por_extenso_e_maximas_sem_destaque():
+    pagina = montar_html(resumo_tres_niveis())
+    assert "UTCI" not in pagina
+    assert "≥" not in pagina and "≤" not in pagina
+    assert pagina.count("com sensação maior ou igual a 28°C") == 3
+    assert "<strong>Estresse por calor:</strong> horas com sensação térmica maior ou igual a 28°C." in pagina
+    assert ".maximum .temp-value{color:#153845}" in pagina
+    assert ".maximum .temp-value{color:#C95120}" not in pagina
+
+
 def test_divisao_dos_sinais_preserva_as_tres_orientacoes():
     sintomas, acao, emergencia = dividir_sinais_alerta(mensagem.SINAIS_ALERTA)
     assert sintomas.startswith("Tontura, dor de cabeça")
