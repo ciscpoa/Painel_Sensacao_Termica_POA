@@ -56,6 +56,15 @@ def test_rodape_e_sol_foram_removidos():
     assert 'class="hero-symbol"' in pagina
 
 
+def test_tabela_usa_dias_da_semana_em_vez_de_hoje_e_amanha():
+    pagina = montar_html(resumo_tres_niveis())
+    assert '<div class="day-label">Quarta</div>' in pagina
+    assert '<div class="day-label">Quinta</div>' in pagina
+    assert '<div class="day-label">Sexta</div>' in pagina
+    assert '<div class="day-label">Hoje</div>' not in pagina
+    assert '<div class="day-label">Amanhã</div>' not in pagina
+
+
 def test_sensacao_sem_sigla_limites_por_extenso_e_maximas_sem_destaque():
     pagina = montar_html(resumo_tres_niveis())
     assert "UTCI" not in pagina
