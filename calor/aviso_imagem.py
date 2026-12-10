@@ -104,7 +104,7 @@ def _linha_dia(dia: dict) -> str:
       {_temp(dia['sensacao_max'], dia['h_max'], 'maximum')}
       <div class="heat">
         <div class="heat-hours">{rotulo_horas}</div>
-        <div class="heat-caption">com sensação ≥ 28°C</div>
+        <div class="heat-caption">com sensação maior ou igual a 28°C</div>
         <div class="periods">{_periodos(dia)}</div>
       </div>
     </article>"""
@@ -237,7 +237,7 @@ main{padding:34px 44px 44px}
 .temp-value span{display:inline-block;margin-left:2px;font-family:PublicSans,Arial,sans-serif;font-size:25px;font-weight:700;letter-spacing:-.8px;vertical-align:top;transform:translateY(4px)}
 .temp-value.missing{font-size:35px;letter-spacing:-1px}
 .temp-time{margin-top:10px;font-size:22px;font-weight:550;color:#62767E;white-space:nowrap}
-.maximum .temp-value{color:#C95120}
+.maximum .temp-value{color:#153845}
 .heat{padding-left:8px}
 .heat-hours{font-family:IBMPlex,PublicSans,sans-serif;font-size:34px;font-weight:750;line-height:1;letter-spacing:-.6px;color:#153845}
 .heat-caption{margin-top:7px;font-size:19px;font-weight:500;color:#62767E}
@@ -308,12 +308,12 @@ main{padding:34px 44px 44px}
   </header>
   <main>
     <section class="forecast card" aria-label="Previsão para três dias">
-      <div class="section-kicker">SENSAÇÃO TÉRMICA PREVISTA · UTCI</div>
+      <div class="section-kicker">SENSAÇÃO TÉRMICA PREVISTA</div>
       <div class="forecast-head">
         <span>Dia / nível</span><span>Mínima</span><span>Máxima</span><span>Estresse por calor</span>
       </div>
       $dias
-      <div class="legend"><strong>Estresse por calor</strong> = horas com sensação térmica de 28°C ou mais. Os horários indicam os períodos previstos em cada faixa.</div>
+      <div class="legend"><strong>Estresse por calor:</strong> horas com sensação térmica maior ou igual a 28°C. Os horários indicam os períodos previstos em cada faixa.</div>
     </section>
     <div class="section-title"><span class="section-number">✓</span><h2>Orientações para as equipes de campo</h2></div>
     <section class="guidance-stack">$orientacoes</section>
