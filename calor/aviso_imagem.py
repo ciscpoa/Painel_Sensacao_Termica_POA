@@ -92,7 +92,7 @@ def _linha_dia(dia: dict) -> str:
     nivel = int(dia["nivel"])
     cor, fundo = CORES_NIVEL[nivel]
     horas = int(dia["horas_calor"])
-    rotulo_horas = "1 hora" if horas == 1 else f"{horas} horas"
+    rotulo_horas = f"{horas} hora" if horas in (0, 1) else f"{horas} horas"
     dia_semana = DIAS_SEMANA[date.fromisoformat(dia["data"]).weekday()]
     return f"""
     <article class="day-row">
@@ -213,7 +213,6 @@ body{-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision}
 .brand-sub{display:block;margin-top:5px;font-size:17px;font-weight:450;color:#D4E6EB;letter-spacing:.1px}
 .hero-tag{align-self:flex-start;margin-top:4px;padding:10px 15px;border:1px solid #FFFFFF35;border-radius:999px;color:#E9F5F7;background:#FFFFFF0C;font-size:17px;font-weight:700;letter-spacing:1.4px}
 .hero-copy{position:relative;z-index:2;max-width:850px}
-.eyebrow{margin-bottom:10px;color:#FFD889;font-size:22px;font-weight:750;letter-spacing:3px}
 h1{margin:0;max-width:850px;font-family:IBMPlex,PublicSans,sans-serif;font-size:68px;font-weight:780;line-height:1.01;letter-spacing:-2.4px;text-transform:uppercase}
 .date-range{margin-top:24px;font-size:39px;font-weight:650;letter-spacing:-.8px;color:#FFF}
 .location{display:flex;align-items:center;gap:10px;margin-top:12px;color:#D8E9ED;font-size:29px;font-weight:500}
@@ -296,7 +295,6 @@ main{padding:34px 44px 44px}
       <div class="hero-tag">PREVISÃO · 3 DIAS</div>
     </div>
     <div class="hero-copy">
-      <div class="eyebrow">CALOR E TRABALHO NA RUA</div>
       <h1>Aviso de Sensação Térmica</h1>
       <div class="date-range">$periodo</div>
       <div class="location"><span class="pin"></span><span>$local</span></div>
