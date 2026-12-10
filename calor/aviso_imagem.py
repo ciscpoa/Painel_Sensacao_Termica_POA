@@ -9,12 +9,14 @@ from __future__ import annotations
 import base64
 import html
 import json
+from datetime import date
 from pathlib import Path
 from string import Template
 from typing import Any
 
 RAIZ = Path(__file__).resolve().parents[1]
 LARGURA = 1080
+DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]
 CORES_NIVEL = {
     1: ("#147D55", "#E5F6ED"),
     2: ("#8A5A00", "#FFF3C4"),
@@ -91,10 +93,11 @@ def _linha_dia(dia: dict) -> str:
     cor, fundo = CORES_NIVEL[nivel]
     horas = int(dia["horas_calor"])
     rotulo_horas = "1 hora" if horas == 1 else f"{horas} horas"
+    dia_semana = DIAS_SEMANA[date.fromisoformat(dia["data"]).weekday()]
     return f"""
     <article class="day-row">
       <div class="day-meta">
-        <div class="day-label">{_e(dia['rotulo'])}</div>
+        <div class="day-label">{dia_semana}</div>
         <div class="day-date">{_e(dia['dia_curto'])} · {_e(dia['ddmm'])}</div>
         <div class="level-pill" style="color:{cor};background:{fundo};border-color:{cor}33">
           CALOR NÍVEL {nivel}
