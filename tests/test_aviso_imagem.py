@@ -54,6 +54,18 @@ def test_rodape_e_sol_foram_removidos():
     assert "Painel:" not in pagina
     assert 'class="sun"' not in pagina
     assert 'class="hero-symbol"' in pagina
+    assert "CALOR E TRABALHO NA RUA" not in pagina
+    assert 'class="eyebrow"' not in pagina
+
+
+def test_zero_e_uma_hora_ficam_no_singular():
+    resumo = resumo_tres_niveis()
+    resumo["dias"][0]["horas_calor"] = 1
+    pagina = montar_html(resumo)
+    assert '<div class="heat-hours">0 hora</div>' in pagina
+    assert '<div class="heat-hours">1 hora</div>' in pagina
+    assert '<div class="heat-hours">0 horas</div>' not in pagina
+    assert '<div class="heat-hours">1 horas</div>' not in pagina
 
 
 def test_tabela_usa_dias_da_semana_em_vez_de_hoje_e_amanha():
