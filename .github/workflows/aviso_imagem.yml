@@ -1,0 +1,75 @@
+# Gera o aviso vertical em PNG, sob demanda, sem publicar nem gravar no site.
+# Actions > "Aviso de sensação térmica (imagem)" > Run workflow.
+# O artefato "aviso-sensacao-termica-png" contém o PNG e o HTML de conferência.
+name: Aviso de sensação térmica (imagem)
+
+on:
+  workflow_dispatch:
+    inputs:
+      atualizar_previsao:
+        description: "Baixar a previsão mais recente antes de gerar (não grava no repositório)"
+        type: boolean
+        default: true
+      data_referencia:
+        description: "Opcional: primeiro dia do aviso, em AAAA-MM-DD; vazio = hoje em Porto Alegre"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aviso-imagem-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  imagem:
+    runs-on: ubuntu-latest
+    env:
+      DATA_REFERENCIA: ${{ inputs.data_referencia }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-imagem.txt
+
+      - name: Instalar dependências Python
+        run: python -m pip install -r requirements.txt -r requirements-imagem.txt
+
+      - name: Instalar Chromium para renderização
+        run: python -m playwright install --with-deps chromium
+
+      - name: Testar conteúdo e composição do aviso
+        run: python -m pytest -q tests/test_mensagem.py tests/test_aviso_imagem.py
+
+      - name: Atualizar a previsão (só nesta execução)
+        if: ${{ inputs.atualizar_previsao }}
+        run: python gerar_painel.py
+
+      - name: Gerar a imagem vertical em PNG
+        shell: bash
+        run: |
+          ARGS=(--saida saida/aviso)
+          if [ -n "${DATA_REFERENCIA// }" ]; then
+            ARGS+=(--hoje "$DATA_REFERENCIA")
+          fi
+          python gerar_aviso_imagem.py "${ARGS[@]}"
+
+      - name: Conferir os arquivos gerados
+        run: |
+          test -s saida/aviso/aviso_sensacao_termica_*.png
+          ls -lh saida/aviso
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aviso-sensacao-termica-png
+          path: |
+            saida/aviso/*.png
+            saida/aviso/*.html
+          retention-days: 3
+          if-no-files-found: error
