@@ -9,11 +9,11 @@ independente a cada 15 minutos. Este arquivo mantém somente a rotina de previs�
 a cada 3 horas.
 
 Grava:
-  docs/dados/previsao.js          lido pela página (window.PREVISAO)
-  docs/dados/previsao.json        os mesmos dados, para reutilização
-  docs/dados/estado_protocolo.json estado persistido (trava diária + horas passadas + histórico)
-  docs/img/compartilhar.png       cartão 1200x630 de Hoje (og:image)
-  docs/alerta/*.html              páginas Open Graph individuais por dia
+  docs/dados/previsao.js             lido pela página (window.PREVISAO)
+  docs/dados/previsao.json           os mesmos dados, para reutilização
+  docs/dados/estado_protocolo.json   estado persistido (trava diária + futuros + rodadas)
+  docs/img/compartilhar.png          cartão 1200x630 de Hoje (og:image)
+  docs/alerta/*.html                 páginas Open Graph individuais por dia
 No GitHub Actions (variável GITHUB_ACTIONS) ou com --carimbar, também carimba a versão nos
 endereços de docs/index.html (?v=AAAAMMDDHHMM), incluindo img/compartilhar.png.
 Uso: python gerar_painel.py
@@ -113,29 +113,41 @@ def resumo_modelo(dia: pd.DataFrame, nmep: dict | None) -> dict:
 
 def _sincronizar_mme_com_congelamento(
     mme: pd.DataFrame,
-    diag_hoje: dict | None,
-    hoje_data,
+    diag_dia: dict | None,
+    data_dia,
 ) -> None:
     """
-    Aplica em `mme` as séries horárias consolidadas de Hoje (com horas passadas
-    congeladas pelo estado), garantindo consistência entre o nível e as séries
-    horárias/extremos exibidos no painel.
+    Aplica em `mme` as séries horárias consolidadas de um dia avaliado pelo protocolo
+    (com horas passadas congeladas e/ou suavização entre rodadas), garantindo
+    consistência entre o nível e as séries horárias/extremos exibidos no painel.
     """
-    if not diag_hoje or "_horas" not in diag_hoje:
+    if not diag_dia or "_horas" not in diag_dia:
         return
-    mask_hoje = mme["date"] == hoje_data
-    horas_mme = mme.loc[mask_hoje, "time"].dt.hour
+    mask_dia = mme["date"] == data_dia
+    if not mask_dia.any():
+        return
+    horas_mme = mme.loc[mask_dia, "time"].dt.hour
     for h, u, t, w in zip(
-        diag_hoje["_horas"],
-        diag_hoje["_utci"],
-        diag_hoje["_t2m"],
-        diag_hoje["_wbgt"],
+        diag_dia["_horas"],
+        diag_dia["_utci"],
+        diag_dia["_t2m"],
+        diag_dia["_wbgt"],
     ):
-        idx = mask_hoje & (horas_mme == int(h))
+        idx = mask_dia & (horas_mme == int(h))
         if idx.any():
             mme.loc[idx, "UTCI_MME"] = float(u)
             mme.loc[idx, "T2M_MME"] = float(t)
             mme.loc[idx, "WBGT_MME"] = float(w)
+
+
+def _sincronizar_mme_com_diagnosticos(
+    mme: pd.DataFrame,
+    diag_por_data: dict[str, dict],
+    dias: list,
+) -> None:
+    """Sincroniza em `mme` todos os dias futuros e Hoje com o consenso utilizado no protocolo."""
+    for d in dias:
+        _sincronizar_mme_com_congelamento(mme, diag_por_data.get(d.isoformat()), d)
 
 
 def _carregar_fonte(tamanho: int, negrito: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -321,8 +333,10 @@ def gerar_paginas_alerta(dias: list[dict], horario: dict, agora: datetime, versa
         if eh_hoje:
             gerar_imagem_compartilhar(dia, horario, agora, destino=dir_img / "compartilhar.png", eh_hoje=True)
 
+        utci_max = (dia.get("sensacao") or {}).get("max")
+        max_desc = f"{round(utci_max)} °C" if utci_max is not None else "indisponível"
         titulo = f"Calor Nível {dia['nivel']} — {rotulo}, {data_br} | Painel de Sensação Térmica de Porto Alegre"
-        desc = f"{dia['motivo']} Máxima prevista: {round(dia['sensacao']['max'])} °C."
+        desc = f"{dia['motivo']} Máxima prevista: {max_desc}."
         url_pagina = f"{base_url}/alerta/{data_iso}.html"
         url_img = f"{base_url}/img/{img_nome}?v={versao}"
         url_destino = f"{base_url}/?dia={data_iso}"
@@ -405,8 +419,11 @@ def main() -> None:
         print(f"Aviso: ensemble indisponível ({erro})", file=sys.stderr)
         nmep, ensemble_ok = {"ecmwf": {}, "gfs": {}}, False
 
-    # Executa o protocolo completo com congelamento de horas passadas (hora < agora.hour),
-    # memória de até 4 dias anteriores e trava diária anti-retroatividade.
+    # Executa o protocolo completo com:
+    # - suavização temporal entre rodadas recentes (time-lagged ensemble),
+    # - avaliação da recuperação noturna pela noite subsequente,
+    # - congelamento das horas passadas de Hoje (hora < agora.hour),
+    # - trava diária anti-retroatividade em Hoje e histerese para dias futuros.
     diagnosticos = protocolo.executar_protocolo_completo(
         mme,
         hoje_iso=hoje_iso,
@@ -415,11 +432,14 @@ def main() -> None:
         permitir_upgrade_intradiario=True,
         hora_atual=agora.hour,
         min_horas_futuras_upgrade=2,
+        suavizar_rodadas=True,
+        confirmacoes_rebaixamento_futuros=2,
     )
     diag_por_data = {x["data"]: x for x in diagnosticos}
 
-    # Sincroniza as horas congeladas de Hoje na tabela `mme` antes de extrair extremos/séries.
-    _sincronizar_mme_com_congelamento(mme, diag_por_data.get(hoje_iso), agora.date())
+    # Sincroniza o DataFrame `mme` com as séries consolidadas (congeladas/suavizadas)
+    # usadas no protocolo antes de calcular extremos e séries para o gráfico.
+    _sincronizar_mme_com_diagnosticos(mme, diag_por_data, dias)
 
     # Lê os dias anteriores consolidados a partir do estado persistido.
     estado_salvo = protocolo.carregar_estado_diario(ESTADO_PROTOCOLO)
@@ -473,6 +493,8 @@ def main() -> None:
             "janela_ini": diag["janela_ini"],
             "janela_fim": diag["janela_fim"],
             "tmin_noite": diag["tmin_noite"],
+            "tmin_noite_seguinte": diag.get("tmin_noite_seguinte"),
+            "tmin_recuperacao": diag.get("tmin_recuperacao", diag["tmin_noite"]),
             "noite_quente": diag["noite_quente"],
             "noite_fresca": diag["recuperacao_plena"],
             "pico_ibutg": diag["pico_ibutg"],
