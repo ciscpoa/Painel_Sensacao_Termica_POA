@@ -38,6 +38,17 @@ from calor import poaclima, previsao, protocolo
 AQUI = Path(__file__).resolve().parent
 SAIDA = AQUI / "docs" / "dados"
 ESTADO_PROTOCOLO = SAIDA / "estado_protocolo.json"
+
+# Fonte da sensação térmica que aciona os gatilhos do protocolo (nível de calor do dia).
+#   "gfs"      : só o NOAA/GFS (em uso desde 14/12/2026, a pedido do meteorologista do CISC);
+#   "ensemble" : média do ECMWF/IFS e do NOAA/GFS (método anterior, mantido para poder voltar).
+# Com "gfs", a temperatura da madrugada e o IBUTG avaliados pelo protocolo também são do GFS.
+# A média dos dois modelos continua calculada e exibida no painel nos dois casos.
+FONTE_GATILHOS = "gfs"
+NOMES_FONTE_GATILHOS = {
+    "ensemble": "Média (ensemble) dos modelos ECMWF/IFS e NOAA/GFS",
+    "gfs": "NOAA/GFS",
+}
 DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]
 
 _MAPA_ICONE = {
@@ -111,15 +122,22 @@ def resumo_modelo(dia: pd.DataFrame, nmep: dict | None) -> dict:
     }
 
 
+COLUNAS_MME = ("UTCI_MME", "T2M_MME", "WBGT_MME")
+COLUNAS_MODELO = ("utci", "t2m", "wbgt")
+
+
 def _sincronizar_mme_com_congelamento(
     mme: pd.DataFrame,
     diag_dia: dict | None,
     data_dia,
+    colunas: tuple[str, str, str] = COLUNAS_MME,
 ) -> None:
     """
     Aplica em `mme` as séries horárias consolidadas de um dia avaliado pelo protocolo
     (com horas passadas congeladas e/ou suavização entre rodadas), garantindo
     consistência entre o nível e as séries horárias/extremos exibidos no painel.
+    `colunas` são as colunas de UTCI, temperatura e IBUTG que recebem os valores
+    (as da média, ou as do modelo que aciona os gatilhos).
     """
     if not diag_dia or "_horas" not in diag_dia:
         return
@@ -135,19 +153,47 @@ def _sincronizar_mme_com_congelamento(
     ):
         idx = mask_dia & (horas_mme == int(h))
         if idx.any():
-            mme.loc[idx, "UTCI_MME"] = float(u)
-            mme.loc[idx, "T2M_MME"] = float(t)
-            mme.loc[idx, "WBGT_MME"] = float(w)
+            mme.loc[idx, colunas[0]] = float(u)
+            mme.loc[idx, colunas[1]] = float(t)
+            mme.loc[idx, colunas[2]] = float(w)
 
 
 def _sincronizar_mme_com_diagnosticos(
     mme: pd.DataFrame,
     diag_por_data: dict[str, dict],
     dias: list,
+    colunas: tuple[str, str, str] = COLUNAS_MME,
 ) -> None:
-    """Sincroniza em `mme` todos os dias futuros e Hoje com o consenso utilizado no protocolo."""
+    """Sincroniza em `mme` todos os dias futuros e Hoje com a série utilizada no protocolo."""
     for d in dias:
-        _sincronizar_mme_com_congelamento(mme, diag_por_data.get(d.isoformat()), d)
+        _sincronizar_mme_com_congelamento(mme, diag_por_data.get(d.isoformat()), d, colunas)
+
+
+def entrada_dos_gatilhos(
+    fonte: str,
+    gf: pd.DataFrame,
+    mme: pd.DataFrame,
+) -> tuple[pd.DataFrame, pd.DataFrame, tuple[str, str, str]]:
+    """
+    Monta a tabela horária avaliada pelo protocolo conforme FONTE_GATILHOS.
+
+    O protocolo lê as colunas UTCI_MME, T2M_MME e WBGT_MME; com "gfs" elas recebem os
+    valores do NOAA/GFS. Devolve também o DataFrame e as colunas que recebem de volta
+    as séries consolidadas pelo protocolo (horas passadas congeladas e suavização entre
+    rodadas): a média com "ensemble" e o GFS com "gfs".
+    """
+    if fonte == "ensemble":
+        return mme, mme, COLUNAS_MME
+    if fonte == "gfs":
+        entrada = pd.DataFrame({
+            "time": gf["time"],
+            "T2M_MME": gf["t2m"],
+            "UTCI_MME": gf["utci"],
+            "WBGT_MME": gf["wbgt"],
+            "date": gf["date"],
+        })
+        return entrada, gf, COLUNAS_MODELO
+    raise SystemExit(f"FONTE_GATILHOS inválida: {fonte!r} (use 'gfs' ou 'ensemble')")
 
 
 def _carregar_fonte(tamanho: int, negrito: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -424,8 +470,10 @@ def main() -> None:
     # - avaliação da recuperação noturna pela noite subsequente,
     # - congelamento das horas passadas de Hoje (hora < agora.hour),
     # - trava diária anti-retroatividade em Hoje e histerese para dias futuros.
+    entrada_protocolo, serie_protocolo, colunas_protocolo = entrada_dos_gatilhos(FONTE_GATILHOS, gf, mme)
+    print(f"Gatilhos do protocolo: {NOMES_FONTE_GATILHOS[FONTE_GATILHOS]}")
     diagnosticos = protocolo.executar_protocolo_completo(
-        mme,
+        entrada_protocolo,
         hoje_iso=hoje_iso,
         caminho_estado=ESTADO_PROTOCOLO,
         dias_historico=4,
@@ -437,9 +485,10 @@ def main() -> None:
     )
     diag_por_data = {x["data"]: x for x in diagnosticos}
 
-    # Sincroniza o DataFrame `mme` com as séries consolidadas (congeladas/suavizadas)
-    # usadas no protocolo antes de calcular extremos e séries para o gráfico.
-    _sincronizar_mme_com_diagnosticos(mme, diag_por_data, dias)
+    # Sincroniza a série que aciona os gatilhos (a média ou o GFS) com as séries
+    # consolidadas (congeladas/suavizadas) usadas no protocolo antes de calcular
+    # extremos e séries para o gráfico.
+    _sincronizar_mme_com_diagnosticos(serie_protocolo, diag_por_data, dias, colunas_protocolo)
 
     # Lê os dias anteriores consolidados a partir do estado persistido.
     estado_salvo = protocolo.carregar_estado_diario(ESTADO_PROTOCOLO)
@@ -555,12 +604,15 @@ def main() -> None:
         "raio_km": previsao.RAIO_KM,
         "pontos": len(pontos),
         "ensemble": ensemble_ok,
+        "fonte_gatilhos": FONTE_GATILHOS,
+        "fonte_gatilhos_nome": NOMES_FONTE_GATILHOS[FONTE_GATILHOS],
         "niveis": protocolo.NIVEIS,
         "niveis_uv": protocolo.NIVEIS_UV,
         "fontes": {
             "previsao_diaria": poaclima.FONTE if poaclima_ok else "ECMWF/IFS e NOAA/GFS (contingência)",
             "sensacao_alertas_e_series": "ECMWF/IFS e NOAA/GFS, via Open-Meteo",
             "uv": "NOAA/GFS, via Open-Meteo",
+            "gatilhos_protocolo": f"{NOMES_FONTE_GATILHOS[FONTE_GATILHOS]}, via Open-Meteo",
         },
         "poaclima": {
             "url": poaclima.URL_PAINEL,
@@ -590,7 +642,7 @@ def main() -> None:
 
     print(
         f"\nPrevisão gerada em {agora:%d/%m/%Y %H:%M} "
-        f"(ensemble: {'sim' if ensemble_ok else 'não'})."
+        f"(ensemble: {'sim' if ensemble_ok else 'não'}; gatilhos: {NOMES_FONTE_GATILHOS[FONTE_GATILHOS]})."
     )
 
 
