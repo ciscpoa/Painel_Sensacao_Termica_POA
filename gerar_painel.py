@@ -308,6 +308,57 @@ def noites_seguintes_por_modelo(
     return out
 
 
+def descartar_estado_de_modelo_trocado(
+    caminho: Path,
+    hoje_iso: str,
+    modelo_do_dia: dict[str, str],
+) -> list[str]:
+    """
+    Antes de rodar o protocolo, apaga do estado salvo os dias cujo modelo foi trocado em
+    modelo_gatilhos.txt desde a última rodada, para que o gatilho seja reavaliado do zero
+    com o modelo escolhido.
+
+    Hoje: sem o registro salvo, o protocolo não congela as horas passadas, não fixa a
+    mínima da madrugada e não aplica a trava diária; o dia inteiro (00h a 23h) é
+    recalculado com o modelo novo, e o nível pode subir ou descer. Um registro de Hoje sem
+    modelo anotado (gravado antes desta regra) também é tratado como troca.
+    Dias futuros: zera a histerese, para que o nível do modelo novo valha já nesta rodada.
+    Registros futuros sem modelo anotado são mantidos.
+
+    Devolve a lista de datas reavaliadas. A partir da rodada seguinte, as horas passadas
+    voltam a ser congeladas, agora com os valores do modelo novo.
+    """
+    estado = protocolo.carregar_estado_diario(caminho)
+    reavaliados: list[str] = []
+
+    salvo_hoje = estado["dias"].get(hoje_iso)
+    if salvo_hoje is not None and salvo_hoje.get("modelo") != modelo_do_dia.get(hoje_iso):
+        del estado["dias"][hoje_iso]
+        reavaliados.append(hoje_iso)
+
+    for data_iso, salvo in list(estado["futuros"].items()):
+        anterior = salvo.get("modelo") if isinstance(salvo, dict) else None
+        if anterior is not None and anterior != modelo_do_dia.get(data_iso, anterior):
+            del estado["futuros"][data_iso]
+            reavaliados.append(data_iso)
+
+    if reavaliados:
+        protocolo.salvar_estado_diario(caminho, estado, hoje_iso)
+    return reavaliados
+
+
+def anotar_modelo_no_estado(caminho: Path, hoje_iso: str, modelo_do_dia: dict[str, str]) -> None:
+    """Depois do protocolo, anota no estado salvo o modelo usado em Hoje e em cada dia futuro."""
+    estado = protocolo.carregar_estado_diario(caminho)
+    for data_iso, salvo in estado["dias"].items():
+        if data_iso == hoje_iso and isinstance(salvo, dict) and data_iso in modelo_do_dia:
+            salvo["modelo"] = modelo_do_dia[data_iso]
+    for data_iso, salvo in estado["futuros"].items():
+        if isinstance(salvo, dict) and data_iso in modelo_do_dia:
+            salvo["modelo"] = modelo_do_dia[data_iso]
+    protocolo.salvar_estado_diario(caminho, estado, hoje_iso)
+
+
 def _carregar_fonte(tamanho: int, negrito: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     candidatas = (
         [
@@ -585,6 +636,11 @@ def main() -> None:
     adotada = serie_adotada(ec, gf, mme, modelo_padrao, modelos_por_dia)
     modelo_do_dia = {d.isoformat(): modelos_por_dia.get(d.isoformat(), modelo_padrao) for d in todos_dias}
     print("Modelo de cada dia: " + ", ".join(f"{k[8:10]}/{k[5:7]} {v}" for k, v in modelo_do_dia.items()))
+    # Dia com modelo trocado desde a última rodada: o gatilho é reavaliado do zero com o
+    # modelo novo (em Hoje, sem congelamento das horas passadas e sem trava diária).
+    reavaliados = descartar_estado_de_modelo_trocado(ESTADO_PROTOCOLO, hoje_iso, modelo_do_dia)
+    if reavaliados:
+        print("Modelo trocado; gatilho reavaliado do zero em: " + ", ".join(f"{k[8:10]}/{k[5:7]}" for k in reavaliados))
     diagnosticos = executar_protocolo_por_modelo(
         adotada,
         noites_seguintes_por_modelo(ec, gf, mme, modelo_padrao, modelos_por_dia),
@@ -599,6 +655,7 @@ def main() -> None:
         suavizar_rodadas=False,
         confirmacoes_rebaixamento_futuros=2,
     )
+    anotar_modelo_no_estado(ESTADO_PROTOCOLO, hoje_iso, modelo_do_dia)
     diag_por_data = {x["data"]: x for x in diagnosticos}
 
     # Sincroniza a série adotada com as séries consolidadas (horas passadas congeladas)
