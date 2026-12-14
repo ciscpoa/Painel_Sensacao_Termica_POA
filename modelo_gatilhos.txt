@@ -26,7 +26,9 @@
 #     (e não vale enquanto o pico continuar perto do limiar). Uma subida vale na hora.
 #
 # Exemplos (tire o # do começo da linha para usar):
-2026-12-14 = gfs
+
 # 16/12/2026 = ecmwf
 
 padrao = ensemble
+2026-12-14 = gfs
+
