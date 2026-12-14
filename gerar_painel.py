@@ -8,6 +8,10 @@ subprefeituras são executados separadamente por atualizar_estacoes.py, com atua
 independente a cada 15 minutos. Este arquivo mantém somente a rotina de previsão, executada
 a cada 3 horas.
 
+O modelo de cada dia (média ensemble, NOAA/GFS ou ECMWF/IFS) é escolhido no arquivo
+modelo_gatilhos.txt, na raiz do repositório; sem ele, vale a média (ensemble). O modelo
+escolhido define o nível do protocolo e os valores de sensação térmica do painel naquele dia.
+
 Grava:
   docs/dados/previsao.js             lido pela página (window.PREVISAO)
   docs/dados/previsao.json           os mesmos dados, para reutilização
@@ -25,7 +29,7 @@ import math
 import os
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -39,15 +43,21 @@ AQUI = Path(__file__).resolve().parent
 SAIDA = AQUI / "docs" / "dados"
 ESTADO_PROTOCOLO = SAIDA / "estado_protocolo.json"
 
-# Fonte da sensação térmica que aciona os gatilhos do protocolo (nível de calor do dia).
-#   "gfs"      : só o NOAA/GFS (em uso desde 14/12/2026, a pedido do meteorologista do CISC);
-#   "ensemble" : média do ECMWF/IFS e do NOAA/GFS (método anterior, mantido para poder voltar).
-# Com "gfs", a temperatura da madrugada e o IBUTG avaliados pelo protocolo também são do GFS.
-# A média dos dois modelos continua calculada e exibida no painel nos dois casos.
-FONTE_GATILHOS = "gfs"
-NOMES_FONTE_GATILHOS = {
+# Modelo de cada dia: arquivo de configuração editável pela equipe (ver o próprio arquivo).
+# O modelo escolhido define a sensação térmica, a temperatura da madrugada e o IBUTG que o
+# protocolo avalia, e também a sensação térmica mostrada no painel, nas imagens de
+# compartilhamento e na mensagem interna daquele dia.
+CONFIG_MODELOS = AQUI / "modelo_gatilhos.txt"
+MODELO_PADRAO = "ensemble"
+NOMES_MODELOS = {
     "ensemble": "Média (ensemble) dos modelos ECMWF/IFS e NOAA/GFS",
     "gfs": "NOAA/GFS",
+    "ecmwf": "ECMWF/IFS",
+}
+APELIDOS_MODELOS = {
+    "ensemble": "ensemble", "media": "ensemble", "média": "ensemble", "mme": "ensemble",
+    "gfs": "gfs", "noaa": "gfs", "noaa/gfs": "gfs",
+    "ecmwf": "ecmwf", "ifs": "ecmwf", "ecmwf/ifs": "ecmwf",
 }
 DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]
 
@@ -169,31 +179,133 @@ def _sincronizar_mme_com_diagnosticos(
         _sincronizar_mme_com_congelamento(mme, diag_por_data.get(d.isoformat()), d, colunas)
 
 
-def entrada_dos_gatilhos(
-    fonte: str,
+def _ler_data_config(texto: str) -> str | None:
+    """Aceita AAAA-MM-DD ou DD/MM/AAAA e devolve a data em AAAA-MM-DD."""
+    for formato in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(texto.strip(), formato).date().isoformat()
+        except ValueError:
+            continue
+    return None
+
+
+def ler_modelos_por_dia(caminho: Path = CONFIG_MODELOS) -> tuple[str, dict[str, str]]:
+    """
+    Lê o modelo padrão e os modelos escolhidos por dia em modelo_gatilhos.txt.
+
+    Cada linha útil tem a forma "padrao = MODELO" ou "DATA = MODELO" (DATA em AAAA-MM-DD
+    ou DD/MM/AAAA; MODELO ensemble, gfs ou ecmwf). O que vem depois de # é comentário.
+    Linhas inválidas são ignoradas com aviso, sem interromper a geração do painel.
+    """
+    padrao, por_dia = MODELO_PADRAO, {}
+    if not caminho.exists():
+        print(f"Aviso: {caminho.name} não encontrado; todos os dias usam {NOMES_MODELOS[padrao]}.", file=sys.stderr)
+        return padrao, por_dia
+    for n, linha in enumerate(caminho.read_text(encoding="utf-8").splitlines(), start=1):
+        linha = linha.split("#", 1)[0].strip()
+        if not linha:
+            continue
+        if "=" not in linha:
+            print(f"Aviso: {caminho.name}, linha {n}: falta '='; linha ignorada.", file=sys.stderr)
+            continue
+        chave, valor = (x.strip() for x in linha.split("=", 1))
+        modelo = APELIDOS_MODELOS.get(valor.lower())
+        if modelo is None:
+            print(
+                f"Aviso: {caminho.name}, linha {n}: modelo {valor!r} desconhecido "
+                "(use ensemble, gfs ou ecmwf); linha ignorada.",
+                file=sys.stderr,
+            )
+            continue
+        if chave.lower() in ("padrao", "padrão"):
+            padrao = modelo
+            continue
+        data_iso = _ler_data_config(chave)
+        if data_iso is None:
+            print(
+                f"Aviso: {caminho.name}, linha {n}: data {chave!r} inválida "
+                "(use AAAA-MM-DD ou DD/MM/AAAA); linha ignorada.",
+                file=sys.stderr,
+            )
+            continue
+        por_dia[data_iso] = modelo
+    return padrao, por_dia
+
+
+def serie_adotada(
+    ec: pd.DataFrame,
     gf: pd.DataFrame,
     mme: pd.DataFrame,
-) -> tuple[pd.DataFrame, pd.DataFrame, tuple[str, str, str]]:
+    padrao: str,
+    por_dia: dict[str, str],
+) -> pd.DataFrame:
     """
-    Monta a tabela horária avaliada pelo protocolo conforme FONTE_GATILHOS.
+    Monta a série horária adotada: em cada dia, UTCI, temperatura e IBUTG do modelo
+    escolhido para aquele dia (média ensemble, GFS ou ECMWF). As colunas têm os nomes
+    que o protocolo lê (UTCI_MME, T2M_MME, WBGT_MME); a coluna "modelo" registra a escolha.
+    """
+    modelo = np.array([por_dia.get(d.isoformat(), padrao) for d in mme["date"]])
+    out = pd.DataFrame({"time": mme["time"], "date": mme["date"], "modelo": modelo})
+    for col_mme, col_mod in zip(COLUNAS_MME, COLUNAS_MODELO):
+        out[col_mme] = np.select(
+            [modelo == "gfs", modelo == "ecmwf"],
+            [gf[col_mod].to_numpy(dtype=float), ec[col_mod].to_numpy(dtype=float)],
+            default=mme[col_mme].to_numpy(dtype=float),
+        )
+    return out
 
-    O protocolo lê as colunas UTCI_MME, T2M_MME e WBGT_MME; com "gfs" elas recebem os
-    valores do NOAA/GFS. Devolve também o DataFrame e as colunas que recebem de volta
-    as séries consolidadas pelo protocolo (horas passadas congeladas e suavização entre
-    rodadas): a média com "ensemble" e o GFS com "gfs".
+
+def executar_protocolo_por_modelo(adotada: pd.DataFrame, noites_seguintes: dict[str, float], **opcoes) -> list[dict]:
     """
-    if fonte == "ensemble":
-        return mme, mme, COLUNAS_MME
-    if fonte == "gfs":
-        entrada = pd.DataFrame({
-            "time": gf["time"],
-            "T2M_MME": gf["t2m"],
-            "UTCI_MME": gf["utci"],
-            "WBGT_MME": gf["wbgt"],
-            "date": gf["date"],
-        })
-        return entrada, gf, COLUNAS_MODELO
-    raise SystemExit(f"FONTE_GATILHOS inválida: {fonte!r} (use 'gfs' ou 'ensemble')")
+    Roda protocolo.executar_protocolo_completo sobre a série adotada, trocando a mínima da
+    noite seguinte de cada dia pela do modelo escolhido para aquele dia. Sem isso, numa
+    troca de modelo entre D e D+1, a madrugada de D+1 viria do modelo de D+1.
+
+    O calor/protocolo.py não foi alterado (o arquivo usa fim de linha CRLF e é editado
+    fora do GitHub): a função interna que calcula essa mínima é envolvida só durante a
+    chamada e restaurada em seguida.
+    """
+    original = getattr(protocolo, "_calcular_tmin_noites_seguintes", None)
+    if original is None:
+        print("Aviso: protocolo sem _calcular_tmin_noites_seguintes; noite seguinte calculada pela série adotada.", file=sys.stderr)
+        return protocolo.executar_protocolo_completo(adotada, **opcoes)
+
+    def com_modelo_do_dia(df_ord: pd.DataFrame) -> dict[str, float]:
+        tmins = original(df_ord)
+        tmins.update(noites_seguintes)
+        return tmins
+
+    protocolo._calcular_tmin_noites_seguintes = com_modelo_do_dia
+    try:
+        return protocolo.executar_protocolo_completo(adotada, **opcoes)
+    finally:
+        protocolo._calcular_tmin_noites_seguintes = original
+
+
+def noites_seguintes_por_modelo(
+    ec: pd.DataFrame,
+    gf: pd.DataFrame,
+    mme: pd.DataFrame,
+    padrao: str,
+    por_dia: dict[str, str],
+) -> dict[str, float]:
+    """
+    Mínima da noite seguinte a cada dia D (21h de D até 06h de D+1), sempre com o modelo
+    escolhido para D, mesmo quando D+1 usa outro modelo.
+    """
+    t2m = {"ensemble": mme["T2M_MME"], "gfs": gf["t2m"], "ecmwf": ec["t2m"]}
+    horas = mme["time"].dt.hour
+    datas = sorted(set(mme["date"]))
+    out: dict[str, float] = {}
+    for d in datas:
+        prox = d + timedelta(days=1)
+        if prox not in datas:
+            continue
+        janela = ((mme["date"] == d) & (horas >= 21)) | ((mme["date"] == prox) & (horas <= 6))
+        vals = t2m[por_dia.get(d.isoformat(), padrao)][janela].to_numpy(dtype=float)
+        if np.isfinite(vals).any():
+            out[d.isoformat()] = float(np.nanmin(vals))
+    return out
 
 
 def _carregar_fonte(tamanho: int, negrito: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -469,10 +581,13 @@ def main() -> None:
     # - avaliação da recuperação noturna pela noite subsequente,
     # - congelamento das horas passadas de Hoje (hora < agora.hour),
     # - trava diária anti-retroatividade em Hoje e histerese para dias futuros.
-    entrada_protocolo, serie_protocolo, colunas_protocolo = entrada_dos_gatilhos(FONTE_GATILHOS, gf, mme)
-    print(f"Gatilhos do protocolo: {NOMES_FONTE_GATILHOS[FONTE_GATILHOS]}")
-    diagnosticos = protocolo.executar_protocolo_completo(
-        entrada_protocolo,
+    modelo_padrao, modelos_por_dia = ler_modelos_por_dia()
+    adotada = serie_adotada(ec, gf, mme, modelo_padrao, modelos_por_dia)
+    modelo_do_dia = {d.isoformat(): modelos_por_dia.get(d.isoformat(), modelo_padrao) for d in todos_dias}
+    print("Modelo de cada dia: " + ", ".join(f"{k[8:10]}/{k[5:7]} {v}" for k, v in modelo_do_dia.items()))
+    diagnosticos = executar_protocolo_por_modelo(
+        adotada,
+        noites_seguintes_por_modelo(ec, gf, mme, modelo_padrao, modelos_por_dia),
         hoje_iso=hoje_iso,
         caminho_estado=ESTADO_PROTOCOLO,
         dias_historico=4,
@@ -486,10 +601,9 @@ def main() -> None:
     )
     diag_por_data = {x["data"]: x for x in diagnosticos}
 
-    # Sincroniza a série que aciona os gatilhos (a média ou o GFS) com as séries
-    # consolidadas (congeladas/suavizadas) usadas no protocolo antes de calcular
-    # extremos e séries para o gráfico.
-    _sincronizar_mme_com_diagnosticos(serie_protocolo, diag_por_data, dias, colunas_protocolo)
+    # Sincroniza a série adotada com as séries consolidadas (horas passadas congeladas)
+    # usadas no protocolo antes de calcular extremos e séries para o painel.
+    _sincronizar_mme_com_diagnosticos(adotada, diag_por_data, dias, COLUNAS_MME)
 
     # Lê os dias anteriores consolidados a partir do estado persistido.
     estado_salvo = protocolo.carregar_estado_diario(ESTADO_PROTOCOLO)
@@ -502,7 +616,7 @@ def main() -> None:
     saida_dias = []
     for d in dias:
         diag = diag_por_data[d.isoformat()]
-        dia_ec, dia_gf, dia_m = ec[ec["date"] == d], gf[gf["date"] == d], mme[mme["date"] == d]
+        dia_ec, dia_gf, dia_m = ec[ec["date"] == d], gf[gf["date"] == d], adotada[adotada["date"] == d]
         r_ec, r_gf = resumo_modelo(dia_ec, nmep["ecmwf"].get(d)), resumo_modelo(dia_gf, nmep["gfs"].get(d))
         seta, direcao = protocolo.vento_predominante(
             pd.concat([dia_ec["wind_kmh"], dia_gf["wind_kmh"]]),
@@ -534,6 +648,7 @@ def main() -> None:
         saida_dias.append({
             "data": d.isoformat(),
             "dia_semana": DIAS_SEMANA[d.weekday()],
+            "modelo_gatilho": modelo_do_dia[d.isoformat()],
             "nivel": nivel,
             **{k: protocolo.NIVEIS[nivel][k] for k in ("nome", "cor_fg", "cor_bg", "acao", "publico")},
             "motivo": diag["motivo"],
@@ -582,8 +697,8 @@ def main() -> None:
     f = (ec["date"] >= agora.date()).to_numpy()
     horario = {
         "tempo": [t.strftime("%Y-%m-%dT%H:%M") for t in ec["time"][f]],
-        "temp": mme["T2M_MME"].to_numpy()[f],
-        "sensacao": mme["UTCI_MME"].to_numpy()[f],
+        "temp": adotada["T2M_MME"].to_numpy()[f],
+        "sensacao": adotada["UTCI_MME"].to_numpy()[f],
         "sensacao_ecmwf": ec["utci"].to_numpy()[f],
         "sensacao_gfs": gf["utci"].to_numpy()[f],
         "temp_ecmwf": ec["t2m"].to_numpy()[f],
@@ -593,7 +708,7 @@ def main() -> None:
         "umidade": ((ec["rh2m"] + gf["rh2m"]) / 2.0).to_numpy()[f],
         "vento": ((ec["wind_kmh"] + gf["wind_kmh"]) / 2.0).to_numpy()[f],
         "rajadas": ((ec["wind_gust_kmh"] + gf["wind_gust_kmh"]) / 2.0).to_numpy()[f],
-        "ibutg": mme["WBGT_MME"].to_numpy()[f],
+        "ibutg": adotada["WBGT_MME"].to_numpy()[f],
         "uv": gf["uv_index"].to_numpy()[f],
         "uv_ceu_limpo": gf["uv_index_clear_sky"].to_numpy()[f],
     }
@@ -605,15 +720,14 @@ def main() -> None:
         "raio_km": previsao.RAIO_KM,
         "pontos": len(pontos),
         "ensemble": ensemble_ok,
-        "fonte_gatilhos": FONTE_GATILHOS,
-        "fonte_gatilhos_nome": NOMES_FONTE_GATILHOS[FONTE_GATILHOS],
+        "modelo_gatilho_padrao": modelo_padrao,
         "niveis": protocolo.NIVEIS,
         "niveis_uv": protocolo.NIVEIS_UV,
         "fontes": {
             "previsao_diaria": poaclima.FONTE if poaclima_ok else "ECMWF/IFS e NOAA/GFS (contingência)",
             "sensacao_alertas_e_series": "ECMWF/IFS e NOAA/GFS, via Open-Meteo",
             "uv": "NOAA/GFS, via Open-Meteo",
-            "gatilhos_protocolo": f"{NOMES_FONTE_GATILHOS[FONTE_GATILHOS]}, via Open-Meteo",
+            "gatilhos_protocolo": f"modelo escolhido por dia em {CONFIG_MODELOS.name} (padrão: {NOMES_MODELOS[modelo_padrao]})",
         },
         "poaclima": {
             "url": poaclima.URL_PAINEL,
@@ -643,7 +757,7 @@ def main() -> None:
 
     print(
         f"\nPrevisão gerada em {agora:%d/%m/%Y %H:%M} "
-        f"(ensemble: {'sim' if ensemble_ok else 'não'}; gatilhos: {NOMES_FONTE_GATILHOS[FONTE_GATILHOS]})."
+        f"(ensemble: {'sim' if ensemble_ok else 'não'}; modelo padrão dos gatilhos: {NOMES_MODELOS[modelo_padrao]})."
     )
 
 
