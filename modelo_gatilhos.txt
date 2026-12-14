@@ -19,11 +19,14 @@
 #   - Datas que já passaram podem ficar aqui; elas não atrapalham.
 #
 # Atenção às regras do protocolo:
-#   - O nível de hoje não baixa depois de publicado (trava diária). Trocar o modelo de
-#     hoje pode subir o nível, mas não baixar; e as horas de hoje que já passaram ficam
-#     com os valores que já tinham.
+#   - O nível de hoje não baixa depois de publicado (trava diária), e as horas de hoje que
+#     já passaram ficam com os valores que já tinham.
+#   - Exceção: se o modelo de hoje for trocado aqui, o dia inteiro (00h a 23h) é
+#     recalculado do zero com o modelo novo, sem trava diária, e o nível pode subir ou
+#     descer. Depois disso as horas passadas voltam a ficar fixas, já com o modelo novo.
 #   - Nos próximos dias, uma queda de nível só vale depois de 2 rodadas confirmando
 #     (e não vale enquanto o pico continuar perto do limiar). Uma subida vale na hora.
+#     Se o modelo de um desses dias for trocado aqui, o nível do modelo novo vale na hora.
 #
 # Exemplos (tire o # do começo da linha para usar):
 
