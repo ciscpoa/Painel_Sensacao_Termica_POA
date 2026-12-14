@@ -50,7 +50,7 @@
       "tmin_recuperacao": 20.57000160217285,
       "madrugada_valida": true,
       "tipo_n2": null,
-      "pico_utci": 27.609975669134894,
+      "pico_utci": 27.61,
       "serie_horaria": {
         "0": {
           "UTCI_MME": 22.89,
@@ -180,20 +180,20 @@
     "2026-12-15": {
       "nivel": 1,
       "quedas_consecutivas": 0,
-      "gatilho": "Calor Nível 2 potencial: 1º dia com noite seguinte amena (20.5°C); aguarda persistência",
+      "gatilho": "Calor Nível 2 potencial: 1º dia com noite seguinte amena (20.4°C); aguarda persistência",
       "motivo": "Calor prolongado durante o dia, mas a noite seguinte é amena (mínima de 20 °C). A atenuação noturna ajuda o corpo a se recuperar.",
       "modelo": "ensemble"
     },
     "2026-12-16": {
       "nivel": 1,
       "quedas_consecutivas": 0,
-      "gatilho": "Calor Nível 2 atenuado por noite fresca (noite seguinte 17.6°C <20°)",
+      "gatilho": "Calor Nível 2 atenuado por noite fresca (noite seguinte 17.7°C <20°)",
       "motivo": "Calor durante o dia, mas a noite seguinte fresca (mínima de 18 °C) ajuda o corpo a se recuperar.",
       "modelo": "ensemble"
     },
     "2026-12-17": {
       "nivel": 3,
-      "quedas_consecutivas": 0,
+      "quedas_consecutivas": 1,
       "gatilho": "UTCI ≥34°C por 3h (≥3h)",
       "motivo": "Sensação térmica de 34 °C ou mais por 3 horas.",
       "modelo": "ensemble"
