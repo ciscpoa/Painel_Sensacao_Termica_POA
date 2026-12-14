@@ -161,7 +161,7 @@
     return i < 0 ? null : { valor: H.sensacao[i], hora: H.tempo[i].slice(11, 16) };
   }
   // "consenso" é a previsão adotada pelo painel: em cada dia, o modelo escolhido em modelo_gatilhos.txt.
-  const MODELOS = { consenso: "Previsão adotada", ecmwf: "ECMWF/IFS", gfs: "NOAA/GFS" };
+  const MODELOS = { consenso: "Média (Ensemble)", ecmwf: "ECMWF/IFS", gfs: "NOAA/GFS" };
   const CORES_MODELOS = { consenso: "var(--modelo-consenso)", ecmwf: "var(--modelo-ecmwf)", gfs: "var(--modelo-gfs)" };
   const CORES_TEMP = { consenso: "var(--modelo-consenso-temp)", ecmwf: "var(--modelo-ecmwf-temp)", gfs: "var(--modelo-gfs-temp)" };
   const SERIE = {
