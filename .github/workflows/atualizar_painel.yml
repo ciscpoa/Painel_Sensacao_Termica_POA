@@ -88,6 +88,11 @@ jobs:
           VERSAO=""
           if [ "${{ steps.previsao.outcome }}" = "success" ]; then
             ARQUIVOS+=(docs/dados/previsao.js docs/dados/previsao.json docs/alerta docs/img/compartilhar.png)
+            # Estado do protocolo (trava diária de Hoje, histerese dos dias futuros e rodadas
+            # da suavização): precisa ir para o repositório para a próxima rodada encontrá-lo.
+            if [ -f docs/dados/estado_protocolo.json ]; then
+              ARQUIVOS+=(docs/dados/estado_protocolo.json)
+            fi
             VERSAO=$(grep -oP 'app\.js\?v=\K[0-9]+' docs/index.html | head -1 || true)
           fi
           if [ "${{ steps.estacoes.outcome }}" = "success" ]; then
