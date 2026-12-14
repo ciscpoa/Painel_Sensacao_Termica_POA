@@ -1,0 +1,32 @@
+# Modelo usado em cada dia do Painel de Sensação Térmica POA
+#
+# O modelo escolhido para um dia define, naquele dia:
+#   - o nível de calor do protocolo (gatilhos, madrugada e noite seguinte);
+#   - a sensação térmica atual, os cartões de previsão, as recomendações e o gráfico;
+#   - as imagens de compartilhamento e a mensagem interna de calor.
+#
+# Modelos aceitos:
+#   ensemble  média do ECMWF/IFS e do NOAA/GFS
+#   gfs       só o NOAA/GFS
+#   ecmwf     só o ECMWF/IFS
+#
+# Como usar:
+#   - "padrao" vale para todos os dias que não estiverem listados abaixo.
+#   - Para escolher o modelo de um dia, escreva a data e o modelo, um dia por linha.
+#     A data pode ser 2026-12-15 ou 15/12/2026.
+#   - Tudo o que vem depois de # é comentário e não vale.
+#   - Ao salvar (commit na main), o painel é recalculado em uns 2 minutos.
+#   - Datas que já passaram podem ficar aqui; elas não atrapalham.
+#
+# Atenção às regras do protocolo:
+#   - O nível de hoje não baixa depois de publicado (trava diária). Trocar o modelo de
+#     hoje pode subir o nível, mas não baixar; e as horas de hoje que já passaram ficam
+#     com os valores que já tinham.
+#   - Nos próximos dias, uma queda de nível só vale depois de 2 rodadas confirmando
+#     (e não vale enquanto o pico continuar perto do limiar). Uma subida vale na hora.
+#
+# Exemplos (tire o # do começo da linha para usar):
+# 2026-12-15 = gfs
+# 16/12/2026 = ecmwf
+
+padrao = ensemble
