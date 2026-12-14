@@ -59,10 +59,12 @@ Para voltar à versão anterior: `git checkout v1 -- docs/index.html docs/app.js
 
 ## Como o nível é calculado
 
-Sensação térmica (UTCI) do modelo NOAA GFS no centro de Porto Alegre (−30,08; −51,21). A temperatura
-da madrugada e o IBUTG avaliados pelo protocolo também são do GFS. Até 14/12/2026 os gatilhos usavam o
-ensemble multimodelo (média do ECMWF IFS e do NOAA GFS); para voltar a ele, troque `FONTE_GATILHOS`
-para `"ensemble"` no `gerar_painel.py`. A média continua calculada e exibida no painel nos dois casos.
+Sensação térmica (UTCI) no centro de Porto Alegre (−30,08; −51,21), com o modelo escolhido para cada
+dia no arquivo `modelo_gatilhos.txt`: `ensemble` (média do ECMWF IFS e do NOAA GFS, o padrão), `gfs` ou
+`ecmwf`. O modelo do dia define a sensação térmica, a temperatura da madrugada e da noite seguinte e o
+IBUTG avaliados pelo protocolo, e também a sensação térmica mostrada no painel (sensação atual, cartões,
+recomendações, linha "Previsão adotada" do gráfico), nas imagens de compartilhamento e na mensagem
+interna. As instruções estão no próprio arquivo; ao salvar na `main`, o painel é recalculado.
 
 | Nível | Gatilho diário |
 |---|---|
