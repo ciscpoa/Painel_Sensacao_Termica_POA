@@ -466,7 +466,6 @@ def main() -> None:
         nmep, ensemble_ok = {"ecmwf": {}, "gfs": {}}, False
 
     # Executa o protocolo completo com:
-    # - suavização temporal entre rodadas recentes (time-lagged ensemble),
     # - avaliação da recuperação noturna pela noite subsequente,
     # - congelamento das horas passadas de Hoje (hora < agora.hour),
     # - trava diária anti-retroatividade em Hoje e histerese para dias futuros.
@@ -480,7 +479,9 @@ def main() -> None:
         permitir_upgrade_intradiario=True,
         hora_atual=agora.hour,
         min_horas_futuras_upgrade=2,
-        suavizar_rodadas=True,
+        # Suavização entre rodadas (média ponderada 60/25/15 com as 2 rodadas anteriores,
+        # time-lagged ensemble) desligada em 14/12/2026 a pedido da equipe; para religar, True.
+        suavizar_rodadas=False,
         confirmacoes_rebaixamento_futuros=2,
     )
     diag_por_data = {x["data"]: x for x in diagnosticos}
