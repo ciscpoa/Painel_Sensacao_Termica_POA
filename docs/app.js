@@ -160,7 +160,8 @@
     const i = indiceHoraAtual(d.data);
     return i < 0 ? null : { valor: H.sensacao[i], hora: H.tempo[i].slice(11, 16) };
   }
-  const MODELOS = { consenso: "Média (ensemble)", ecmwf: "ECMWF/IFS", gfs: "NOAA/GFS" };
+  // "consenso" é a previsão adotada pelo painel: em cada dia, o modelo escolhido em modelo_gatilhos.txt.
+  const MODELOS = { consenso: "Previsão adotada", ecmwf: "ECMWF/IFS", gfs: "NOAA/GFS" };
   const CORES_MODELOS = { consenso: "var(--modelo-consenso)", ecmwf: "var(--modelo-ecmwf)", gfs: "var(--modelo-gfs)" };
   const CORES_TEMP = { consenso: "var(--modelo-consenso-temp)", ecmwf: "var(--modelo-ecmwf-temp)", gfs: "var(--modelo-gfs-temp)" };
   const SERIE = {
@@ -753,7 +754,7 @@
       linhas.push({ valor: `${f0(H.umidade[i])}%`, rotulo: `umidade · vento ${f0(H.vento[i])} km/h${H.rajadas ? ` · rajadas ${f0(H.rajadas[i])} km/h` : ""}` });
       return { titulo: rotuloHora(i), linhas };
     });
-    TABELAS["graf-calor"] = { colunas: ["Hora", "Sensação, média (ensemble) (°C)", "Faixa de estresse", "Sensação ECMWF/IFS", "Sensação NOAA/GFS", "Temp., média (ensemble) (°C)", "Temp. ECMWF/IFS", "Temp. NOAA/GFS", "Umidade (%)", "Vento (km/h)", "Rajadas (km/h)", "UV (NOAA/GFS)"],
+    TABELAS["graf-calor"] = { colunas: ["Hora", "Sensação, previsão adotada (°C)", "Faixa de estresse", "Sensação ECMWF/IFS", "Sensação NOAA/GFS", "Temp., previsão adotada (°C)", "Temp. ECMWF/IFS", "Temp. NOAA/GFS", "Umidade (%)", "Vento (km/h)", "Rajadas (km/h)", "UV (NOAA/GFS)"],
       linhas: T.map((_, i) => [rotuloHora(i), f1(H.sensacao[i]), faixa(H.sensacao[i]).nome, f1(H.sensacao_ecmwf[i]), f1(H.sensacao_gfs[i]),
         f1(H.temp[i]), f1(H.temp_ecmwf[i]), f1(H.temp_gfs[i]), f0(H.umidade[i]), f0(H.vento[i]), H.rajadas ? f0(H.rajadas[i]) : "—", H.uv ? apresentarUV(H.uv[i]) ?? "—" : "—"]) };
   }
@@ -822,11 +823,7 @@
   const pilula = (v, hora, cor) => { const [bg, fg] = cor(v); return el("span", { class: "pilula", style: `background:${bg};color:${fg}` }, `${f1(v)} °C (${hora})`); };
   const minMax = (x, cor) => el("span", {}, pilula(x.min, x.h_min, cor), " – ", pilula(x.max, x.h_max, cor));
   let modeloTec = "gfs";
-  // Fonte dos gatilhos do protocolo (gerar_painel.py, FONTE_GATILHOS); sem o campo, vale a média (ensemble).
-  const GATILHO_GFS = P.fonte_gatilhos === "gfs";
   function renderTecnico() {
-    const regraFonte = $("fonte-gatilhos");
-    if (regraFonte) regraFonte.textContent = GATILHO_GFS ? "do modelo NOAA/GFS" : "da média (ensemble) dos modelos ECMWF/IFS e NOAA/GFS";
     trocar($("modelo-tec"), ...[["ecmwf", "ECMWF/IFS"], ["gfs", "NOAA/GFS"]].map(([k, r]) =>
       el("button", { type: "button", "aria-pressed": String(k === modeloTec), onclick: () => { modeloTec = k; renderTecnico(); } }, r)));
     const linhas = [
@@ -845,7 +842,7 @@
       ["Vento / rajada", (d, x) => `${f0(x.vento_min)}–${f0(x.vento_max)} km/h ${x.vento_dir} ${x.vento_seta} · ${f0(x.rajada_max)}`],
       ["Índice UV máximo (NOAA/GFS)", (d) => d.uv && apresentarUV(d.uv.max) != null ? `UV ${apresentarUV(d.uv.max)} · ${nivelUV(d.uv.max).nome} (${d.uv.h_max})` : "—"],
       ["Índice UV, céu limpo (NOAA/GFS)", (d) => d.uv && apresentarUV(d.uv.max_ceu_limpo) != null ? `UV ${apresentarUV(d.uv.max_ceu_limpo)} (${d.uv.h_max_ceu_limpo})` : "—"],
-      [`Nível do protocolo · ${GATILHO_GFS ? "NOAA/GFS" : "média (ensemble)"}`, (d) => el("span", { class: "pilula", style: `background:${d.cor_bg};color:${d.cor_fg}` }, `Calor Nível ${d.nivel}`)],
+      ["Nível do protocolo", (d) => el("span", { class: "pilula", style: `background:${d.cor_bg};color:${d.cor_fg}` }, `Calor Nível ${d.nivel}`)],
       ["Gatilho", (d) => d.gatilho],
       ["Janela crítica", (d) => d.janela],
       ["Mínima da madrugada (0h–6h)", (d) => `${f1(d.tmin_noite)} °C`],
