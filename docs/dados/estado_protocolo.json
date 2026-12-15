@@ -46,8 +46,8 @@
       "gatilho": "Calor Nível 1 (Carga insuficiente para Calor Nível 2)",
       "motivo": "Sem calor intenso prolongado previsto.",
       "tmin_noite": 21.57000160217285,
-      "tmin_noite_seguinte": 20.57000160217285,
-      "tmin_recuperacao": 20.57000160217285,
+      "tmin_noite_seguinte": 20.470001220703125,
+      "tmin_recuperacao": 20.470001220703125,
       "madrugada_valida": true,
       "tipo_n2": null,
       "pico_utci": 27.61,
@@ -158,19 +158,19 @@
           "WBGT_MME": 21.47
         },
         "21": {
-          "UTCI_MME": 23.39,
-          "T2M_MME": 21.87,
-          "WBGT_MME": 21.33
+          "UTCI_MME": 22.58,
+          "T2M_MME": 22.27,
+          "WBGT_MME": 21.64
         },
         "22": {
-          "UTCI_MME": 23.28,
-          "T2M_MME": 21.77,
-          "WBGT_MME": 21.23
+          "UTCI_MME": 23.38,
+          "T2M_MME": 22.02,
+          "WBGT_MME": 21.48
         },
         "23": {
-          "UTCI_MME": 23.88,
+          "UTCI_MME": 22.3,
           "T2M_MME": 21.67,
-          "WBGT_MME": 21.3
+          "WBGT_MME": 21.22
         }
       },
       "modelo": "gfs"
@@ -187,13 +187,13 @@
     "2026-12-16": {
       "nivel": 1,
       "quedas_consecutivas": 0,
-      "gatilho": "Calor Nível 2 atenuado por noite fresca (noite seguinte 17.7°C <20°)",
+      "gatilho": "Calor Nível 2 atenuado por noite fresca (noite seguinte 18.1°C <20°)",
       "motivo": "Calor durante o dia, mas a noite seguinte fresca (mínima de 18 °C) ajuda o corpo a se recuperar.",
       "modelo": "ensemble"
     },
     "2026-12-17": {
       "nivel": 3,
-      "quedas_consecutivas": 1,
+      "quedas_consecutivas": 0,
       "gatilho": "UTCI ≥34°C por 3h (≥3h)",
       "motivo": "Sensação térmica de 34 °C ou mais por 3 horas.",
       "modelo": "ensemble"
@@ -201,8 +201,8 @@
     "2026-12-18": {
       "nivel": 3,
       "quedas_consecutivas": 0,
-      "gatilho": "UTCI ≥34°C por 7h (≥3h)",
-      "motivo": "Sensação térmica de 34 °C ou mais por 7 horas.",
+      "gatilho": "UTCI ≥34°C por 6h (≥3h)",
+      "motivo": "Sensação térmica de 34 °C ou mais por 6 horas.",
       "modelo": "ensemble"
     }
   },
