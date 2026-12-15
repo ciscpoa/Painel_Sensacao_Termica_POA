@@ -169,8 +169,6 @@
     temp: { consenso: H.temp, ecmwf: H.temp_ecmwf, gfs: H.temp_gfs },
   };
   const estadoCalor = { modelos: { consenso: true, ecmwf: false, gfs: false }, sensacao: true, temp: true, diferenca: true, picos: true };
-  const estadoChuva = { ecmwf: true, gfs: true };
-  const CHUVA = [{ id: "ecmwf", nome: "ECMWF/IFS", cor: "var(--s1)", dados: H.chuva_ecmwf }, { id: "gfs", nome: "NOAA/GFS", cor: "var(--s2)", dados: H.chuva_gfs }];
   const chuvaDia = (d) => d.poaclima ? d.poaclima.chuva_mm : null;
 
   // ------------------------------------------------------------------ cabeçalho e aviso
@@ -437,10 +435,17 @@
   const rajadaKmh = est?.vento_rajada_ms == null ? null : Number(est.vento_rajada_ms) * 3.6;
   const uvHelper = est?.uv_helper_diagnostico ?? est?.uv ?? null;
 
+  // Botão para voltar ao dia atual quando outro dia foi escolhido em "Próximos dias".
+  const indiceHoje = DIAS.findIndex((dia) => dia.data === AGORA.data);
+  const mostrarVoltarHoje = !modoEst && indiceHoje >= 0 && selecionado !== indiceHoje;
+
   trocar($("sensacao"),
-    el("h2", { class: "rotulo" },
-      modoEst ? `Sensação térmica · ${est.estacao}` : (ehAtual ? "Sensação térmica atual" : "Sensação térmica máxima"),
-      el("small", {}, modoEst ? "leitura da estação selecionada no mapa" : (ehAtual ? "" : "pico previsto para o dia selecionado"))),
+    el("div", { class: "cab-sensacao" },
+      el("h2", { class: "rotulo" },
+        modoEst ? `Sensação térmica · ${est.estacao}` : (ehAtual ? "Sensação térmica atual" : "Sensação térmica máxima"),
+        el("small", {}, modoEst ? "leitura da estação selecionada no mapa" : (ehAtual ? "" : "pico previsto para o dia selecionado"))),
+      mostrarVoltarHoje ? el("button", { class: "btn-hoje", type: "button", "aria-label": "Voltar para a sensação térmica atual",
+        onclick: () => { estacaoSelecionada = null; selecionado = indiceHoje; renderTudo(); } }, "Voltar para hoje") : null),
     modoEst ? el("div", { class: "banner-estacao" },
       el("span", {}, "Estação: ", el("strong", {}, est.estacao), ` (${est.faixa || "—"})`),
       el("button", { class: "btn-voltar", type: "button", onclick: () => { estacaoSelecionada = null; renderSensacao(); } }, "Voltar")) : null,
@@ -759,42 +764,12 @@
         f1(H.temp[i]), f1(H.temp_ecmwf[i]), f1(H.temp_gfs[i]), f0(H.umidade[i]), f0(H.vento[i]), H.rajadas ? f0(H.rajadas[i]) : "—", H.uv ? apresentarUV(H.uv[i]) ?? "—" : "—"]) };
   }
 
-  // ------------------------------------------------------------------ gráfico de chuva (os dois modelos, sem média)
-  function graficoChuva() {
-    trocar($("legenda-chuva"), ...CHUVA.map((s) => botaoSerie(s.nome, el("i", { class: "k-caixa", style: `background:${s.cor}` }), estadoChuva[s.id],
-      () => { estadoChuva[s.id] = !estadoChuva[s.id]; desenharGraficos(); })));
-    const div = $("graf-chuva"), w = largura(div), h = 190;
-    const m = { t: w < 640 ? 50 : 38, r: w < 640 ? 12 : 88, b: 26, l: 38 };
-    div.replaceChildren();
-    const svg = d3.select(div).append("svg").attr("width", w).attr("height", h).attr("role", "img").attr("aria-label", "Chuva prevista por hora, ECMWF/IFS e NOAA/GFS");
-    const x = d3.scaleUtc().domain(dominioX).range([m.l, w - m.r]);
-    const max = Math.max(d3.max(H.chuva_ecmwf) || 0, d3.max(H.chuva_gfs) || 0);
-    const y = d3.scaleLinear().domain([0, Math.max(1, max * 1.1)]).nice(3).range([h - m.b, m.t]);
-    eixoDias(svg, x, m, h, true);
-    const eixo = svg.append("g").attr("class", "eixo");
-    y.ticks(3).forEach((t) => { linhaH(eixo, m.l, w - m.r, y(t), t === 0 ? "var(--eixo)" : "var(--grade)"); texto(eixo, m.l - 6, y(t), f1(t), { ancora: "end" }); });
-    eixoHoras(svg, x, h, m, w);
-    const visiveis = CHUVA.filter((s) => estadoChuva[s.id]);
-    const passo = x(new Date(+T[0] + UMA_HORA)) - x(T[0]);
-    const larg = Math.max(1, Math.min(12, (passo - 2) / Math.max(1, visiveis.length)));
-    visiveis.forEach((s, j) => s.dados.forEach((v, i) => {
-      if (!(v > 0.05)) return;
-      const x0 = x(T[i]) + (passo - larg * visiveis.length) / 2 + j * larg, topo = y(v), base = y(0), r = Math.min(2, larg / 2, base - topo);
-      svg.append("path").attr("d", `M${x0},${base}V${topo + r}Q${x0},${topo} ${x0 + r},${topo}H${x0 + larg - r}Q${x0 + larg},${topo} ${x0 + larg},${topo + r}V${base}Z`).style("fill", s.cor);
-    }));
-    const semChuva = visiveis.every((s) => !(d3.max(s.dados) > 0.05));
-    if (semChuva) texto(svg, (m.l + w - m.r) / 2, (m.t + h - m.b) / 2, visiveis.length ? "Sem chuva prevista no período" : "Escolha um modelo acima", { ancora: "middle", cor: "var(--tinta2)", tam: 13 });
-    linhaAgora(svg, x, m, h, true);
-    cruz(svg, x, m, w, h, (i) => ({ titulo: rotuloHora(i), linhas: CHUVA.map((s) => ({ valor: `${f1(s.dados[i])} mm`, rotulo: s.nome, cor: s.cor })) }));
-    TABELAS["graf-chuva"] = { colunas: ["Hora", "ECMWF/IFS (mm)", "NOAA/GFS (mm)"], linhas: T.map((_, i) => [rotuloHora(i), f1(H.chuva_ecmwf[i]), f1(H.chuva_gfs[i])]) };
-  }
   const abaHoras = $("hora-a-hora");
   function desenharGraficos() {
     esconderTip();
     if (abaHoras && abaHoras.tagName === "DETAILS" && !abaHoras.open) return;
     graficoCalor();
-    graficoChuva();
-    ["graf-calor", "graf-chuva"].forEach(vistaTabela);
+    vistaTabela("graf-calor");
   }
   if (abaHoras && abaHoras.tagName === "DETAILS") {
     abaHoras.addEventListener("toggle", () => {
@@ -814,42 +789,6 @@
         el("p", {}, el("strong", {}, "Quando: "), c.quando),
         el("ul", {}, ...c.publico.map((t) => el("li", {}, t))));
     }));
-  }
-
-  // ------------------------------------------------------------------ detalhes técnicos (sem PET e sem índice de calor)
-  // Escala do protocolo para as tabelas técnicas (frio detalhado abaixo de 12 °C)
-  const corBio = (v) => (v >= 48 ? ["#6b21a8", "#fff"] : v >= 38 ? ["#dc2626", "#fff"] : v >= 34 ? ["#ea580c", "#fff"] : v >= 28 ? ["#facc15", "#111"]
-    : v >= 12 ? ["#74c476", "#111"] : v >= 6 ? ["#6baed6", "#111"] : v >= 0 ? ["#3182bd", "#fff"] : ["#08519c", "#fff"]);
-  const pilula = (v, hora, cor) => { const [bg, fg] = cor(v); return el("span", { class: "pilula", style: `background:${bg};color:${fg}` }, `${f1(v)} °C (${hora})`); };
-  const minMax = (x, cor) => el("span", {}, pilula(x.min, x.h_min, cor), " – ", pilula(x.max, x.h_max, cor));
-  let modeloTec = "gfs";
-  function renderTecnico() {
-    trocar($("modelo-tec"), ...[["ecmwf", "ECMWF/IFS"], ["gfs", "NOAA/GFS"]].map(([k, r]) =>
-      el("button", { type: "button", "aria-pressed": String(k === modeloTec), onclick: () => { modeloTec = k; renderTecnico(); } }, r)));
-    const linhas = [
-      ["PoaClima · condição", (d) => d.condicao],
-      ["PoaClima · temperatura máx. / mín.", (d) => `${grau(d.temp.max)} / ${grau(d.temp.min)}`],
-      ["PoaClima · chuva", (d) => `${f1(d.poaclima.chuva_mm)} mm`],
-      ["PoaClima · umidade máx. / mín.", (d) => `${f0(d.poaclima.umidade_max_pct)}% / ${f0(d.poaclima.umidade_min_pct)}%`],
-      ["PoaClima · vento / direção", (d) => `${f0(d.poaclima.vento_kmh)} km/h · ${d.poaclima.vento_dir}`],
-      ["Condição do modelo selecionado", (d, x) => x.condicao],
-      ["Estabilidade do modelo selecionado", (d, x) => el("span", { class: "pilula", style: `background:${x.estabilidade.bg};color:${x.estabilidade.fg}` }, x.estabilidade.texto)],
-      ["Sensação térmica (UTCI)", (d, x) => minMax(x.utci, corBio)],
-      ["Temperatura do ar", (d, x) => minMax(x.t2m, corBio)],
-      ["Chuva NOAA/GFS, centro / máx. vizinhança", (d) => `${f1(d.modelos.gfs.chuva_mm)} / ${f1(d.modelos.gfs.chuva_max_grade_mm)} mm`],
-      ["NMEP NOAA/GFS ≥10 / ≥25 / ≥50 mm", (d) => `${pct(d.modelos.gfs.nmep_10)} / ${pct(d.modelos.gfs.nmep_25)} / ${pct(d.modelos.gfs.nmep_50)}`],
-      ["Umidade relativa", (d, x) => `${f0(x.ur_min)}–${f0(x.ur_max)}%`],
-      ["Vento / rajada", (d, x) => `${f0(x.vento_min)}–${f0(x.vento_max)} km/h ${x.vento_dir} ${x.vento_seta} · ${f0(x.rajada_max)}`],
-      ["Índice UV máximo (NOAA/GFS)", (d) => d.uv && apresentarUV(d.uv.max) != null ? `UV ${apresentarUV(d.uv.max)} · ${nivelUV(d.uv.max).nome} (${d.uv.h_max})` : "—"],
-      ["Índice UV, céu limpo (NOAA/GFS)", (d) => d.uv && apresentarUV(d.uv.max_ceu_limpo) != null ? `UV ${apresentarUV(d.uv.max_ceu_limpo)} (${d.uv.h_max_ceu_limpo})` : "—"],
-      ["Nível do protocolo", (d) => el("span", { class: "pilula", style: `background:${d.cor_bg};color:${d.cor_fg}` }, `Calor Nível ${d.nivel}`)],
-      ["Gatilho", (d) => d.gatilho],
-      ["Janela crítica", (d) => d.janela],
-      ["Mínima da madrugada (0h–6h)", (d) => `${f1(d.tmin_noite)} °C`],
-      ["Horas com UTCI ≥28 / ≥32 / ≥34 / ≥38", (d) => `${d.horas_utci_28} / ${d.horas_utci_32} / ${d.horas_utci_34} / ${d.horas_utci_38} h`],
-    ];
-    trocar($("tabela-tec"), el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, ""), ...DIAS.map((d) => el("th", { scope: "col" }, `${d.dia_semana} ${ddmm(d.data)}`)))),
-      el("tbody", {}, ...linhas.map(([rot, f]) => el("tr", {}, el("td", {}, rot), ...DIAS.map((d) => el("td", {}, f(d, d.modelos[modeloTec]))))))));
   }
 
   // ------------------------------------------------------------------ tema, redimensionamento e início
@@ -1848,12 +1787,12 @@
         titulo.textContent = p.estacao || "Estação Helper";
         const linha1 = document.createElement("div");
         linha1.style.color = "#111827";
-        linha1.textContent = `UTCI: ${p.utci_c ?? "—"} °C (${p.faixa ?? "faixa não informada"})`;
+        linha1.textContent = `Sensação térmica: ${p.utci_c ?? "—"} °C (${p.faixa ?? "faixa não informada"})`;
         const linha2 = document.createElement("div");
         linha2.style.color = "#111827";
-        linha2.textContent = `Ta: ${p.ta_c ?? "—"} °C · UR: ${p.ur_pct ?? "—"}%${urEstimada(p) ? " (estimada)" : ""}`;
+        linha2.textContent = `Temperatura do ar: ${p.ta_c ?? "—"} °C · Umidade relativa: ${p.ur_pct ?? "—"}%${urEstimada(p) ? " (estimada)" : ""}`;
         conteudo.append(titulo, linha1, linha2);
-        new maplibregl.Popup({ maxWidth: "260px", className: "popup-legivel" })
+        new maplibregl.Popup({ maxWidth: "300px", className: "popup-legivel" })
           .setLngLat(feature.geometry.coordinates)
           .setDOMContent(conteudo)
           .addTo(map);
@@ -1948,5 +1887,5 @@
   atualizarDadosEstacoes();
   window.setInterval(atualizarDadosEstacoes, 10 * 60 * 1000);
 }
-  renderNiveis(); renderTecnico(); renderTudo(); iniciarMapa();
+  renderNiveis(); renderTudo(); iniciarMapa();
 })();
