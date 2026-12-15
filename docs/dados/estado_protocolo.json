@@ -56,14 +56,14 @@
       "data": "2026-12-15",
       "nivel": 2,
       "nivel_pre_acumulo": 1,
-      "gatilho": "Calor Nível 2: estresse forte (5h ≥32°C) sem recuperação noturna plena (20.6°C ≥20°) [escalonado de Calor Nível 1 → Calor Nível 2] [trava diária manteve Calor Nível 2; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 2; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 2; cálculo atual daria Calor Nível 1]",
+      "gatilho": "Calor Nível 2: estresse forte (5h ≥32°C) sem recuperação noturna plena (20.6°C ≥20°) [escalonado de Calor Nível 1 → Calor Nível 2] [trava diária manteve Calor Nível 2; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 2; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 2; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 2; cálculo atual daria Calor Nível 1]",
       "motivo": "Sensação térmica de 32 °C ou mais por 5 horas e noite seguinte sem resfriamento suficiente (21 °C).",
       "tmin_noite": 20.707250595092773,
-      "tmin_noite_seguinte": 19.65725040435791,
-      "tmin_recuperacao": 19.65725040435791,
+      "tmin_noite_seguinte": 19.90725040435791,
+      "tmin_recuperacao": 19.90725040435791,
       "madrugada_valida": true,
       "tipo_n2": null,
-      "pico_utci": 31.82,
+      "pico_utci": 32.47288781332222,
       "serie_horaria": {
         "0": {
           "UTCI_MME": 21.92,
@@ -141,49 +141,49 @@
           "WBGT_MME": 25.18
         },
         "15": {
-          "UTCI_MME": 30.47,
-          "T2M_MME": 28.21,
-          "WBGT_MME": 24.94
+          "UTCI_MME": 32.45,
+          "T2M_MME": 28.93,
+          "WBGT_MME": 25.41
         },
         "16": {
-          "UTCI_MME": 30.36,
-          "T2M_MME": 28.08,
-          "WBGT_MME": 24.71
+          "UTCI_MME": 32.47,
+          "T2M_MME": 29.18,
+          "WBGT_MME": 25.27
         },
         "17": {
-          "UTCI_MME": 30.41,
-          "T2M_MME": 27.66,
-          "WBGT_MME": 24.33
+          "UTCI_MME": 31.06,
+          "T2M_MME": 28.51,
+          "WBGT_MME": 24.69
         },
         "18": {
-          "UTCI_MME": 27.96,
-          "T2M_MME": 26.73,
-          "WBGT_MME": 23.5
+          "UTCI_MME": 27.97,
+          "T2M_MME": 27.21,
+          "WBGT_MME": 23.55
         },
         "19": {
-          "UTCI_MME": 23.94,
-          "T2M_MME": 25.58,
-          "WBGT_MME": 22.25
+          "UTCI_MME": 24.08,
+          "T2M_MME": 25.78,
+          "WBGT_MME": 22.18
         },
         "20": {
-          "UTCI_MME": 21.74,
-          "T2M_MME": 24.16,
-          "WBGT_MME": 21.01
+          "UTCI_MME": 21.25,
+          "T2M_MME": 24.41,
+          "WBGT_MME": 20.95
         },
         "21": {
-          "UTCI_MME": 21.03,
-          "T2M_MME": 23.06,
-          "WBGT_MME": 20.05
+          "UTCI_MME": 20.81,
+          "T2M_MME": 23.23,
+          "WBGT_MME": 20.03
         },
         "22": {
-          "UTCI_MME": 20.85,
-          "T2M_MME": 22.03,
-          "WBGT_MME": 19.26
+          "UTCI_MME": 21.3,
+          "T2M_MME": 22.33,
+          "WBGT_MME": 19.49
         },
         "23": {
-          "UTCI_MME": 21.01,
-          "T2M_MME": 21.33,
-          "WBGT_MME": 19.05
+          "UTCI_MME": 21.46,
+          "T2M_MME": 21.63,
+          "WBGT_MME": 19.2
         }
       },
       "modelo": "ensemble"
@@ -214,7 +214,7 @@
     "2026-12-19": {
       "nivel": 2,
       "quedas_consecutivas": 0,
-      "gatilho": "Calor Nível 2: noite quente (madrugada 22.4°C) + calor (6h ≥32° | 10h ≥28°)",
+      "gatilho": "Calor Nível 2: noite quente (madrugada 22.2°C) + calor (0h ≥32° | 7h ≥28°)",
       "motivo": "Calor durante o dia e madrugada quente (mínima de 22 °C).",
       "modelo": "ensemble"
     }
