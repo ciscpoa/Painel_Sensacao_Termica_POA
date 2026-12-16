@@ -69,14 +69,14 @@
       "data": "2026-12-16",
       "nivel": 3,
       "nivel_pre_acumulo": 1,
-      "gatilho": "UTCI ≥34°C por 3h (≥3h) [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1]",
+      "gatilho": "UTCI ≥34°C por 3h (≥3h) [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1]",
       "motivo": "Sensação térmica de 34 °C ou mais por 3 horas.",
       "tmin_noite": 20.65725040435791,
-      "tmin_noite_seguinte": 19.15725040435791,
-      "tmin_recuperacao": 19.15725040435791,
+      "tmin_noite_seguinte": 19.13224983215332,
+      "tmin_recuperacao": 19.13224983215332,
       "madrugada_valida": true,
       "tipo_n2": null,
-      "pico_utci": 34.34571146635378,
+      "pico_utci": 34.18325184010099,
       "serie_horaria": {
         "0": {
           "UTCI_MME": 22.81,
@@ -154,49 +154,49 @@
           "WBGT_MME": 24.52
         },
         "15": {
-          "UTCI_MME": 33.84,
+          "UTCI_MME": 34.06,
           "T2M_MME": 29.48,
-          "WBGT_MME": 24.47
+          "WBGT_MME": 24.58
         },
         "16": {
-          "UTCI_MME": 34.35,
-          "T2M_MME": 29.26,
-          "WBGT_MME": 24.51
+          "UTCI_MME": 34.18,
+          "T2M_MME": 29.01,
+          "WBGT_MME": 24.5
         },
         "17": {
-          "UTCI_MME": 33.8,
-          "T2M_MME": 28.61,
-          "WBGT_MME": 24.32
+          "UTCI_MME": 33.77,
+          "T2M_MME": 28.31,
+          "WBGT_MME": 24.35
         },
         "18": {
-          "UTCI_MME": 31.58,
-          "T2M_MME": 27.63,
-          "WBGT_MME": 23.73
+          "UTCI_MME": 31.07,
+          "T2M_MME": 27.26,
+          "WBGT_MME": 23.52
         },
         "19": {
-          "UTCI_MME": 25.14,
-          "T2M_MME": 25.83,
-          "WBGT_MME": 22.1
+          "UTCI_MME": 24.76,
+          "T2M_MME": 25.68,
+          "WBGT_MME": 21.95
         },
         "20": {
-          "UTCI_MME": 19.61,
-          "T2M_MME": 24.13,
-          "WBGT_MME": 20.83
+          "UTCI_MME": 19.23,
+          "T2M_MME": 23.93,
+          "WBGT_MME": 20.74
         },
         "21": {
-          "UTCI_MME": 16.77,
-          "T2M_MME": 22.06,
-          "WBGT_MME": 19.58
+          "UTCI_MME": 16.95,
+          "T2M_MME": 22.08,
+          "WBGT_MME": 19.6
         },
         "22": {
-          "UTCI_MME": 17.05,
-          "T2M_MME": 21.61,
-          "WBGT_MME": 19.28
+          "UTCI_MME": 16.81,
+          "T2M_MME": 21.58,
+          "WBGT_MME": 19.26
         },
         "23": {
-          "UTCI_MME": 17.59,
-          "T2M_MME": 21.21,
-          "WBGT_MME": 18.99
+          "UTCI_MME": 17.17,
+          "T2M_MME": 21.11,
+          "WBGT_MME": 18.9
         }
       },
       "modelo": "ensemble"
@@ -213,8 +213,8 @@
     "2026-12-18": {
       "nivel": 4,
       "quedas_consecutivas": 0,
-      "gatilho": "UTCI ≥38°C por 3h (≥3h)",
-      "motivo": "Sensação térmica de 38 °C ou mais por 3 horas.",
+      "gatilho": "UTCI ≥38°C por 4h (≥3h)",
+      "motivo": "Sensação térmica de 38 °C ou mais por 4 horas.",
       "modelo": "ensemble"
     },
     "2026-12-19": {
@@ -227,8 +227,8 @@
     "2026-12-20": {
       "nivel": 3,
       "quedas_consecutivas": 0,
-      "gatilho": "UTCI ≥34°C por 3h (≥3h)",
-      "motivo": "Sensação térmica de 34 °C ou mais por 3 horas.",
+      "gatilho": "UTCI ≥34°C por 4h (≥3h)",
+      "motivo": "Sensação térmica de 34 °C ou mais por 4 horas.",
       "modelo": "ensemble"
     }
   },
