@@ -218,10 +218,10 @@
       "modelo": "ensemble"
     },
     "2026-12-19": {
-      "nivel": 2,
-      "quedas_consecutivas": 1,
-      "gatilho": "Calor Nível 2 potencial (1h ≥32° | 9h ≥28°)",
-      "motivo": "Calor prolongado: sensação térmica de 28 °C ou mais por 9 horas.",
+      "nivel": 1,
+      "quedas_consecutivas": 0,
+      "gatilho": "Calor Nível 1 (Carga insuficiente para Calor Nível 2)",
+      "motivo": "Sem calor intenso prolongado previsto.",
       "modelo": "ensemble"
     },
     "2026-12-20": {
