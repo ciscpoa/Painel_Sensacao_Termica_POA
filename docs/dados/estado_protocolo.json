@@ -69,7 +69,7 @@
       "data": "2026-12-16",
       "nivel": 3,
       "nivel_pre_acumulo": 1,
-      "gatilho": "UTCI ≥34°C por 3h (≥3h) [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1]",
+      "gatilho": "UTCI ≥34°C por 3h (≥3h) [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1]",
       "motivo": "Sensação térmica de 34 °C ou mais por 3 horas.",
       "tmin_noite": 20.65725040435791,
       "tmin_noite_seguinte": 19.13224983215332,
