@@ -96,21 +96,21 @@ def _linha_dia(dia: dict) -> str:
     nivel = int(dia["nivel"])
     cor, fundo = CORES_NIVEL[nivel]
     horas = int(dia["horas_calor"])
-    rotulo_horas = f"{horas} hora" if horas in (0, 1) else f"{horas} horas"
     dia_semana = _dia_semana(dia["data"])
+    uv_max = "n/d" if dia.get("uv_max") is None else dia["uv_max"]
     return f"""
     <article class="day-row">
       <div class="day-meta">
-        <div class="day-label">{dia_semana}</div>
+        <div class="day-label"><span>{dia_semana}</span><span class="day-label-date">- {_e(dia['ddmm'])}</span></div>
         <div class="level-pill" style="color:{cor};background:{fundo};border-color:{cor}33">
           CALOR NÍVEL {nivel}
         </div>
+        <div class="uv-index">Índice UV Máx: {_e(uv_max)}</div>
       </div>
       {_temp(dia['sensacao_min'], dia['h_min'], 'minimum')}
       {_temp(dia['sensacao_max'], dia['h_max'], 'maximum')}
       <div class="heat">
-        <div class="heat-hours">{rotulo_horas}</div>
-        <div class="heat-caption">com sensação maior ou igual a 28°C</div>
+        <div class="heat-hours">{horas}h de estresse por calor</div>
         <div class="periods">{_periodos(dia)}</div>
       </div>
     </article>"""
@@ -234,8 +234,10 @@ main{padding:34px 44px 44px}
 .forecast-head span:nth-child(2),.forecast-head span:nth-child(3){text-align:center}
 .day-row{align-items:start;padding:27px 0 28px;border-bottom:1px solid #DFE6E5}
 .day-row:last-child{border-bottom:0}
-.day-label{font-family:IBMPlex,PublicSans,sans-serif;font-size:38px;font-weight:750;line-height:1.03;letter-spacing:-.8px;color:#102F3B}
-.level-pill{display:inline-block;margin-top:16px;padding:7px 12px 6px;border:1px solid;border-radius:999px;font-size:19px;font-weight:850;line-height:1;letter-spacing:1px}
+.day-label{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;font-family:IBMPlex,PublicSans,sans-serif;font-size:36px;font-weight:750;line-height:1.06;letter-spacing:-.8px;color:#102F3B}
+.day-label-date{font-family:PublicSans,Arial,sans-serif;font-size:24px;font-weight:600;letter-spacing:-.3px;color:#62767E;white-space:nowrap}
+.level-pill{display:inline-block;margin-top:14px;padding:7px 12px 6px;border:1px solid;border-radius:999px;font-size:19px;font-weight:850;line-height:1;letter-spacing:1px}
+.uv-index{margin-top:11px;font-size:19px;font-weight:650;line-height:1.2;color:#52666E}
 .temp{text-align:center;padding-top:4px}
 .temp-value{white-space:nowrap;font-family:IBMPlex,PublicSans,sans-serif;font-size:51px;font-weight:760;line-height:1;letter-spacing:-2px;color:#153845}
 .temp-value span{display:inline-block;margin-left:2px;font-family:PublicSans,Arial,sans-serif;font-size:25px;font-weight:700;letter-spacing:-.8px;vertical-align:top;transform:translateY(4px)}
@@ -243,15 +245,13 @@ main{padding:34px 44px 44px}
 .temp-time{margin-top:10px;font-size:22px;font-weight:550;color:#62767E;white-space:nowrap}
 .maximum .temp-value{color:#153845}
 .heat{padding-left:8px}
-.heat-hours{font-family:IBMPlex,PublicSans,sans-serif;font-size:34px;font-weight:750;line-height:1;letter-spacing:-.6px;color:#153845}
-.heat-caption{margin-top:7px;font-size:19px;font-weight:500;color:#62767E}
+.heat-hours{font-family:IBMPlex,PublicSans,sans-serif;font-size:32px;font-weight:750;line-height:1.12;letter-spacing:-.6px;color:#153845}
 .periods{display:grid;gap:8px;margin-top:15px}
 .period{display:grid;grid-template-columns:15px minmax(0,1fr);column-gap:9px;align-items:start;font-size:21px;line-height:1.2;color:#344D56}
 .period-dot{width:13px;height:13px;margin-top:4px;border-radius:50%;grid-row:1 / span 2}
 .period-name{font-weight:500}
 .period strong{grid-column:2;font-size:21px;font-weight:800;color:#142F3A}
 .sem-estresse{margin-top:14px;font-size:21px;line-height:1.25;color:#3D6957;font-weight:600}
-.legend{margin:12px 2px 8px;color:#5C7078;font-size:19px;line-height:1.35}
 .section-title{display:flex;align-items:center;gap:14px;margin:34px 3px 18px;color:#123A49}
 .section-number{display:grid;place-items:center;flex:0 0 auto;width:42px;height:42px;border-radius:13px;background:#123A49;color:#FFF;font-size:22px;font-weight:800}
 .section-title h2{margin:0;font-family:IBMPlex,PublicSans,sans-serif;font-size:36px;font-weight:760;line-height:1.08;letter-spacing:-1px;text-transform:uppercase}
@@ -316,7 +316,6 @@ main{padding:34px 44px 44px}
         <span>Dia / nível</span><span>Mínima</span><span>Máxima</span><span>Estresse por calor</span>
       </div>
       $dias
-      <div class="legend"><strong>Estresse por calor:</strong> horas com sensação térmica maior ou igual a 28°C. Os horários indicam os períodos previstos em cada faixa.</div>
     </section>
     <div class="section-title"><span class="section-number">✓</span><h2>Orientações para as equipes de campo</h2></div>
     <section class="guidance-stack">$orientacoes</section>
