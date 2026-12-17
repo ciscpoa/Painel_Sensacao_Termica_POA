@@ -69,11 +69,11 @@
       "data": "2026-12-16",
       "nivel": 3,
       "nivel_pre_acumulo": 1,
-      "gatilho": "UTCI ≥34°C por 3h (≥3h) [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1]",
+      "gatilho": "UTCI ≥34°C por 3h (≥3h) [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1] [trava diária manteve Calor Nível 3; cálculo atual daria Calor Nível 1]",
       "motivo": "Sensação térmica de 34 °C ou mais por 3 horas.",
       "tmin_noite": 20.65725040435791,
-      "tmin_noite_seguinte": 19.25724983215332,
-      "tmin_recuperacao": 19.25724983215332,
+      "tmin_noite_seguinte": 19.13224983215332,
+      "tmin_recuperacao": 19.13224983215332,
       "madrugada_valida": true,
       "tipo_n2": null,
       "pico_utci": 34.18,
@@ -184,19 +184,19 @@
           "WBGT_MME": 20.67
         },
         "21": {
-          "UTCI_MME": 17.04,
-          "T2M_MME": 21.98,
-          "WBGT_MME": 19.5
+          "UTCI_MME": 16.95,
+          "T2M_MME": 22.01,
+          "WBGT_MME": 19.48
         },
         "22": {
-          "UTCI_MME": 16.86,
-          "T2M_MME": 21.53,
-          "WBGT_MME": 19.12
+          "UTCI_MME": 17.12,
+          "T2M_MME": 21.46,
+          "WBGT_MME": 19.0
         },
         "23": {
-          "UTCI_MME": 17.13,
+          "UTCI_MME": 17.64,
           "T2M_MME": 21.11,
-          "WBGT_MME": 18.81
+          "WBGT_MME": 18.8
         }
       },
       "modelo": "ensemble"
@@ -227,8 +227,8 @@
     "2026-12-20": {
       "nivel": 3,
       "quedas_consecutivas": 0,
-      "gatilho": "UTCI ≥34°C por 4h (≥3h)",
-      "motivo": "Sensação térmica de 34 °C ou mais por 4 horas.",
+      "gatilho": "UTCI ≥34°C por 3h (≥3h)",
+      "motivo": "Sensação térmica de 34 °C ou mais por 3 horas.",
       "modelo": "ensemble"
     }
   },
