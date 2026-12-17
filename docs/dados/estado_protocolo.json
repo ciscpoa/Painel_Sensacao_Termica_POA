@@ -76,140 +76,146 @@
       "tmin_recuperacao": 19.13224983215332,
       "madrugada_valida": true,
       "tipo_n2": null,
-      "pico_utci": 34.18,
+      "pico_utci": 34.18
+    },
+    "2026-12-17": {
+      "data": "2026-12-17",
+      "nivel": 3,
+      "nivel_pre_acumulo": 3,
+      "gatilho": "UTCI ≥34°C por 7h (≥3h)",
+      "motivo": "Sensação térmica de 34 °C ou mais por 7 horas.",
+      "tmin_noite": 19.13224983215332,
+      "tmin_noite_seguinte": 20.932250022888184,
+      "tmin_recuperacao": 20.932250022888184,
+      "madrugada_valida": true,
+      "tipo_n2": null,
+      "pico_utci": 37.5629652509795,
       "serie_horaria": {
         "0": {
-          "UTCI_MME": 22.81,
-          "T2M_MME": 22.31,
-          "WBGT_MME": 20.73
+          "UTCI_MME": 17.43,
+          "T2M_MME": 20.73,
+          "WBGT_MME": 18.56
         },
         "1": {
-          "UTCI_MME": 22.25,
-          "T2M_MME": 21.91,
-          "WBGT_MME": 20.5
+          "UTCI_MME": 18.43,
+          "T2M_MME": 20.31,
+          "WBGT_MME": 18.37
         },
         "2": {
-          "UTCI_MME": 22.56,
-          "T2M_MME": 21.53,
-          "WBGT_MME": 20.31
+          "UTCI_MME": 18.28,
+          "T2M_MME": 19.88,
+          "WBGT_MME": 18.09
         },
         "3": {
-          "UTCI_MME": 22.54,
-          "T2M_MME": 21.23,
-          "WBGT_MME": 20.05
+          "UTCI_MME": 19.14,
+          "T2M_MME": 19.56,
+          "WBGT_MME": 18.0
         },
         "4": {
-          "UTCI_MME": 22.24,
-          "T2M_MME": 20.88,
-          "WBGT_MME": 19.87
+          "UTCI_MME": 19.16,
+          "T2M_MME": 19.26,
+          "WBGT_MME": 17.83
         },
         "5": {
-          "UTCI_MME": 22.1,
-          "T2M_MME": 20.63,
-          "WBGT_MME": 19.65
+          "UTCI_MME": 19.66,
+          "T2M_MME": 19.13,
+          "WBGT_MME": 17.94
         },
         "6": {
-          "UTCI_MME": 25.56,
-          "T2M_MME": 20.51,
-          "WBGT_MME": 20.41
+          "UTCI_MME": 23.9,
+          "T2M_MME": 19.58,
+          "WBGT_MME": 19.17
         },
         "7": {
-          "UTCI_MME": 30.64,
-          "T2M_MME": 21.56,
-          "WBGT_MME": 22.12
+          "UTCI_MME": 29.35,
+          "T2M_MME": 21.06,
+          "WBGT_MME": 21.2
         },
         "8": {
-          "UTCI_MME": 32.25,
-          "T2M_MME": 22.86,
-          "WBGT_MME": 23.07
+          "UTCI_MME": 32.19,
+          "T2M_MME": 23.16,
+          "WBGT_MME": 22.96
         },
         "9": {
-          "UTCI_MME": 33.21,
-          "T2M_MME": 24.28,
-          "WBGT_MME": 23.77
+          "UTCI_MME": 33.79,
+          "T2M_MME": 25.11,
+          "WBGT_MME": 23.99
         },
         "10": {
-          "UTCI_MME": 33.08,
-          "T2M_MME": 25.61,
-          "WBGT_MME": 24.02
+          "UTCI_MME": 34.99,
+          "T2M_MME": 26.86,
+          "WBGT_MME": 24.78
         },
         "11": {
-          "UTCI_MME": 32.86,
-          "T2M_MME": 26.66,
-          "WBGT_MME": 24.15
+          "UTCI_MME": 35.86,
+          "T2M_MME": 28.83,
+          "WBGT_MME": 25.64
         },
         "12": {
-          "UTCI_MME": 32.51,
-          "T2M_MME": 28.01,
-          "WBGT_MME": 24.28
+          "UTCI_MME": 36.01,
+          "T2M_MME": 30.33,
+          "WBGT_MME": 25.92
         },
         "13": {
-          "UTCI_MME": 32.87,
-          "T2M_MME": 28.86,
-          "WBGT_MME": 24.46
+          "UTCI_MME": 36.66,
+          "T2M_MME": 31.16,
+          "WBGT_MME": 26.51
         },
         "14": {
-          "UTCI_MME": 33.36,
-          "T2M_MME": 29.36,
-          "WBGT_MME": 24.52
+          "UTCI_MME": 37.56,
+          "T2M_MME": 31.61,
+          "WBGT_MME": 26.44
         },
         "15": {
-          "UTCI_MME": 34.06,
-          "T2M_MME": 29.48,
-          "WBGT_MME": 24.58
+          "UTCI_MME": 37.09,
+          "T2M_MME": 31.43,
+          "WBGT_MME": 25.75
         },
         "16": {
-          "UTCI_MME": 34.18,
-          "T2M_MME": 29.01,
-          "WBGT_MME": 24.5
+          "UTCI_MME": 35.82,
+          "T2M_MME": 30.88,
+          "WBGT_MME": 25.25
         },
         "17": {
-          "UTCI_MME": 33.77,
-          "T2M_MME": 28.31,
-          "WBGT_MME": 24.35
+          "UTCI_MME": 32.95,
+          "T2M_MME": 29.78,
+          "WBGT_MME": 24.41
         },
         "18": {
-          "UTCI_MME": 30.26,
-          "T2M_MME": 27.01,
-          "WBGT_MME": 23.49
+          "UTCI_MME": 29.63,
+          "T2M_MME": 28.61,
+          "WBGT_MME": 23.78
         },
         "19": {
-          "UTCI_MME": 24.11,
-          "T2M_MME": 25.46,
-          "WBGT_MME": 21.95
+          "UTCI_MME": 23.19,
+          "T2M_MME": 26.81,
+          "WBGT_MME": 22.32
         },
         "20": {
-          "UTCI_MME": 19.02,
-          "T2M_MME": 23.76,
-          "WBGT_MME": 20.67
+          "UTCI_MME": 20.42,
+          "T2M_MME": 24.91,
+          "WBGT_MME": 21.26
         },
         "21": {
-          "UTCI_MME": 16.95,
-          "T2M_MME": 22.01,
-          "WBGT_MME": 19.48
+          "UTCI_MME": 20.25,
+          "T2M_MME": 23.71,
+          "WBGT_MME": 20.74
         },
         "22": {
-          "UTCI_MME": 17.12,
-          "T2M_MME": 21.41,
-          "WBGT_MME": 19.0
+          "UTCI_MME": 19.78,
+          "T2M_MME": 22.93,
+          "WBGT_MME": 20.34
         },
         "23": {
-          "UTCI_MME": 17.64,
-          "T2M_MME": 21.11,
-          "WBGT_MME": 18.81
+          "UTCI_MME": 20.02,
+          "T2M_MME": 22.46,
+          "WBGT_MME": 20.12
         }
       },
       "modelo": "ensemble"
     }
   },
   "futuros": {
-    "2026-12-17": {
-      "nivel": 3,
-      "quedas_consecutivas": 0,
-      "gatilho": "UTCI ≥34°C por 7h (≥3h)",
-      "motivo": "Sensação térmica de 34 °C ou mais por 7 horas.",
-      "modelo": "ensemble"
-    },
     "2026-12-18": {
       "nivel": 4,
       "quedas_consecutivas": 0,
@@ -230,132 +236,19 @@
       "gatilho": "UTCI ≥34°C por 3h (≥3h)",
       "motivo": "Sensação térmica de 34 °C ou mais por 3 horas.",
       "modelo": "ensemble"
+    },
+    "2026-12-21": {
+      "nivel": 4,
+      "quedas_consecutivas": 0,
+      "gatilho": "UTCI ≥38°C por 3h (≥3h)",
+      "motivo": "Sensação térmica de 38 °C ou mais por 3 horas.",
+      "modelo": "ensemble"
     }
   },
   "rodadas": [
     {
       "id": "2026-12-14T10:48",
       "serie": {
-        "2026-12-16 00:00": {
-          "UTCI_MME": 21.83,
-          "T2M_MME": 21.32,
-          "WBGT_MME": 20.78
-        },
-        "2026-12-16 01:00": {
-          "UTCI_MME": 21.71,
-          "T2M_MME": 21.12,
-          "WBGT_MME": 20.58
-        },
-        "2026-12-16 02:00": {
-          "UTCI_MME": 19.28,
-          "T2M_MME": 21.07,
-          "WBGT_MME": 20.18
-        },
-        "2026-12-16 03:00": {
-          "UTCI_MME": 18.61,
-          "T2M_MME": 20.92,
-          "WBGT_MME": 19.5
-        },
-        "2026-12-16 04:00": {
-          "UTCI_MME": 18.51,
-          "T2M_MME": 20.52,
-          "WBGT_MME": 19.19
-        },
-        "2026-12-16 05:00": {
-          "UTCI_MME": 20.12,
-          "T2M_MME": 20.22,
-          "WBGT_MME": 19.07
-        },
-        "2026-12-16 06:00": {
-          "UTCI_MME": 24.79,
-          "T2M_MME": 20.02,
-          "WBGT_MME": 19.7
-        },
-        "2026-12-16 07:00": {
-          "UTCI_MME": 29.06,
-          "T2M_MME": 20.67,
-          "WBGT_MME": 20.82
-        },
-        "2026-12-16 08:00": {
-          "UTCI_MME": 30.8,
-          "T2M_MME": 21.82,
-          "WBGT_MME": 21.59
-        },
-        "2026-12-16 09:00": {
-          "UTCI_MME": 31.39,
-          "T2M_MME": 23.17,
-          "WBGT_MME": 22.2
-        },
-        "2026-12-16 10:00": {
-          "UTCI_MME": 32.09,
-          "T2M_MME": 24.57,
-          "WBGT_MME": 22.92
-        },
-        "2026-12-16 11:00": {
-          "UTCI_MME": 31.27,
-          "T2M_MME": 25.57,
-          "WBGT_MME": 22.95
-        },
-        "2026-12-16 12:00": {
-          "UTCI_MME": 31.14,
-          "T2M_MME": 26.57,
-          "WBGT_MME": 23.27
-        },
-        "2026-12-16 13:00": {
-          "UTCI_MME": 30.78,
-          "T2M_MME": 27.22,
-          "WBGT_MME": 23.3
-        },
-        "2026-12-16 14:00": {
-          "UTCI_MME": 30.19,
-          "T2M_MME": 27.22,
-          "WBGT_MME": 23.05
-        },
-        "2026-12-16 15:00": {
-          "UTCI_MME": 30.33,
-          "T2M_MME": 27.27,
-          "WBGT_MME": 22.79
-        },
-        "2026-12-16 16:00": {
-          "UTCI_MME": 29.1,
-          "T2M_MME": 26.57,
-          "WBGT_MME": 22.13
-        },
-        "2026-12-16 17:00": {
-          "UTCI_MME": 27.94,
-          "T2M_MME": 25.92,
-          "WBGT_MME": 21.49
-        },
-        "2026-12-16 18:00": {
-          "UTCI_MME": 24.34,
-          "T2M_MME": 24.42,
-          "WBGT_MME": 20.22
-        },
-        "2026-12-16 19:00": {
-          "UTCI_MME": 20.38,
-          "T2M_MME": 23.22,
-          "WBGT_MME": 18.75
-        },
-        "2026-12-16 20:00": {
-          "UTCI_MME": 16.44,
-          "T2M_MME": 22.07,
-          "WBGT_MME": 17.61
-        },
-        "2026-12-16 21:00": {
-          "UTCI_MME": 15.8,
-          "T2M_MME": 21.22,
-          "WBGT_MME": 17.71
-        },
-        "2026-12-16 22:00": {
-          "UTCI_MME": 15.31,
-          "T2M_MME": 20.42,
-          "WBGT_MME": 17.7
-        },
-        "2026-12-16 23:00": {
-          "UTCI_MME": 15.46,
-          "T2M_MME": 19.77,
-          "WBGT_MME": 17.33
-        },
         "2026-12-17 00:00": {
           "UTCI_MME": 15.61,
           "T2M_MME": 19.32,
