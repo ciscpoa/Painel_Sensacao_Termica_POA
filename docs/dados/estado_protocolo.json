@@ -85,8 +85,8 @@
       "gatilho": "UTCI ≥34°C por 8h (≥3h)",
       "motivo": "Sensação térmica de 34 °C ou mais por 8 horas.",
       "tmin_noite": 19.13224983215332,
-      "tmin_noite_seguinte": 20.857250213623047,
-      "tmin_recuperacao": 20.857250213623047,
+      "tmin_noite_seguinte": 20.88224983215332,
+      "tmin_recuperacao": 20.88224983215332,
       "madrugada_valida": true,
       "tipo_n2": null,
       "pico_utci": 36.58,
@@ -182,34 +182,34 @@
           "WBGT_MME": 24.73
         },
         "18": {
-          "UTCI_MME": 31.85,
-          "T2M_MME": 29.26,
-          "WBGT_MME": 23.98
+          "UTCI_MME": 31.5,
+          "T2M_MME": 29.08,
+          "WBGT_MME": 23.82
         },
         "19": {
-          "UTCI_MME": 24.74,
-          "T2M_MME": 27.31,
-          "WBGT_MME": 22.4
+          "UTCI_MME": 24.36,
+          "T2M_MME": 27.18,
+          "WBGT_MME": 22.27
         },
         "20": {
-          "UTCI_MME": 21.85,
-          "T2M_MME": 25.38,
-          "WBGT_MME": 21.24
+          "UTCI_MME": 21.4,
+          "T2M_MME": 25.31,
+          "WBGT_MME": 21.09
         },
         "21": {
-          "UTCI_MME": 20.13,
+          "UTCI_MME": 19.7,
           "T2M_MME": 23.98,
-          "WBGT_MME": 20.46
+          "WBGT_MME": 20.32
         },
         "22": {
-          "UTCI_MME": 20.27,
-          "T2M_MME": 23.11,
-          "WBGT_MME": 20.02
+          "UTCI_MME": 19.91,
+          "T2M_MME": 23.13,
+          "WBGT_MME": 19.9
         },
         "23": {
-          "UTCI_MME": 20.4,
-          "T2M_MME": 22.56,
-          "WBGT_MME": 19.81
+          "UTCI_MME": 20.18,
+          "T2M_MME": 22.53,
+          "WBGT_MME": 19.69
         }
       },
       "modelo": "ensemble"
@@ -233,8 +233,8 @@
     "2026-12-20": {
       "nivel": 3,
       "quedas_consecutivas": 0,
-      "gatilho": "UTCI ≥34°C por 5h (≥3h)",
-      "motivo": "Sensação térmica de 34 °C ou mais por 5 horas.",
+      "gatilho": "UTCI ≥34°C por 6h (≥3h)",
+      "motivo": "Sensação térmica de 34 °C ou mais por 6 horas.",
       "modelo": "ensemble"
     },
     "2026-12-21": {
