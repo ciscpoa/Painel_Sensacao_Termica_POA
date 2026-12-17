@@ -58,21 +58,21 @@ def test_rodape_e_sol_foram_removidos():
     assert 'class="eyebrow"' not in pagina
 
 
-def test_zero_e_uma_hora_ficam_no_singular():
+def test_horas_usam_formato_compacto_de_estresse_por_calor():
     resumo = resumo_tres_niveis()
     resumo["dias"][0]["horas_calor"] = 1
     pagina = montar_html(resumo)
-    assert '<div class="heat-hours">0 hora</div>' in pagina
-    assert '<div class="heat-hours">1 hora</div>' in pagina
-    assert '<div class="heat-hours">0 horas</div>' not in pagina
-    assert '<div class="heat-hours">1 horas</div>' not in pagina
+    assert '<div class="heat-hours">0h de estresse por calor</div>' in pagina
+    assert '<div class="heat-hours">1h de estresse por calor</div>' in pagina
+    assert '<div class="heat-hours">0 hora</div>' not in pagina
+    assert '<div class="heat-hours">1 hora</div>' not in pagina
 
 
 def test_tabela_usa_dias_da_semana_em_vez_de_hoje_e_amanha():
     pagina = montar_html(resumo_tres_niveis())
-    assert '<div class="day-label">Quarta</div>' in pagina
-    assert '<div class="day-label">Quinta</div>' in pagina
-    assert '<div class="day-label">Sexta</div>' in pagina
+    assert '<div class="day-label"><span>Quarta</span><span class="day-label-date">- 09/12</span></div>' in pagina
+    assert '<div class="day-label"><span>Quinta</span><span class="day-label-date">- 10/12</span></div>' in pagina
+    assert '<div class="day-label"><span>Sexta</span><span class="day-label-date">- 11/12</span></div>' in pagina
     assert '<div class="day-label">Hoje</div>' not in pagina
     assert '<div class="day-label">Amanhã</div>' not in pagina
     assert 'class="day-date"' not in pagina
@@ -85,12 +85,23 @@ def test_tabela_usa_dias_da_semana_em_vez_de_hoje_e_amanha():
     assert '<div class="guidance-days">Amanhã</div>' not in pagina
 
 
+def test_indice_uv_max_aparece_nos_tres_dias():
+    resumo = resumo_tres_niveis()
+    pagina = montar_html(resumo)
+    assert pagina.count('class="uv-index"') == 3
+    assert pagina.count("Índice UV Máx: 9") == 3
+    resumo["dias"][0]["uv_max"] = None
+    pagina_sem_uv = montar_html(resumo)
+    assert "Índice UV Máx: n/d" in pagina_sem_uv
+
+
 def test_sensacao_sem_sigla_limites_por_extenso_e_maximas_sem_destaque():
     pagina = montar_html(resumo_tres_niveis())
     assert "UTCI" not in pagina
     assert "≥" not in pagina and "≤" not in pagina
-    assert pagina.count("com sensação maior ou igual a 28°C") == 3
-    assert "<strong>Estresse por calor:</strong> horas com sensação térmica maior ou igual a 28°C." in pagina
+    assert "com sensação maior ou igual a 28°C" not in pagina
+    assert 'class="legend"' not in pagina
+    assert "<strong>Estresse por calor:</strong>" not in pagina
     assert ".maximum .temp-value{color:#153845}" in pagina
     assert ".maximum .temp-value{color:#C95120}" not in pagina
 
