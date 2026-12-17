@@ -82,14 +82,14 @@
       "data": "2026-12-17",
       "nivel": 3,
       "nivel_pre_acumulo": 3,
-      "gatilho": "UTCI ≥34°C por 7h (≥3h)",
-      "motivo": "Sensação térmica de 34 °C ou mais por 7 horas.",
+      "gatilho": "UTCI ≥34°C por 8h (≥3h)",
+      "motivo": "Sensação térmica de 34 °C ou mais por 8 horas.",
       "tmin_noite": 19.13224983215332,
-      "tmin_noite_seguinte": 20.832250595092773,
-      "tmin_recuperacao": 20.832250595092773,
+      "tmin_noite_seguinte": 20.88224983215332,
+      "tmin_recuperacao": 20.88224983215332,
       "madrugada_valida": true,
       "tipo_n2": null,
-      "pico_utci": 36.84467471035529,
+      "pico_utci": 36.613186059439414,
       "serie_horaria": {
         "0": {
           "UTCI_MME": 17.43,
@@ -137,79 +137,79 @@
           "WBGT_MME": 22.52
         },
         "9": {
-          "UTCI_MME": 33.52,
-          "T2M_MME": 24.88,
-          "WBGT_MME": 23.69
+          "UTCI_MME": 33.45,
+          "T2M_MME": 24.93,
+          "WBGT_MME": 23.65
         },
         "10": {
-          "UTCI_MME": 35.02,
-          "T2M_MME": 26.78,
+          "UTCI_MME": 35.03,
+          "T2M_MME": 26.81,
           "WBGT_MME": 24.71
         },
         "11": {
-          "UTCI_MME": 35.99,
+          "UTCI_MME": 36.01,
           "T2M_MME": 28.73,
-          "WBGT_MME": 25.52
+          "WBGT_MME": 25.51
         },
         "12": {
-          "UTCI_MME": 35.95,
+          "UTCI_MME": 35.83,
           "T2M_MME": 30.36,
-          "WBGT_MME": 26.04
+          "WBGT_MME": 26.0
         },
         "13": {
-          "UTCI_MME": 36.8,
-          "T2M_MME": 31.03,
-          "WBGT_MME": 26.87
+          "UTCI_MME": 36.24,
+          "T2M_MME": 31.06,
+          "WBGT_MME": 26.76
         },
         "14": {
-          "UTCI_MME": 36.84,
+          "UTCI_MME": 36.61,
           "T2M_MME": 31.23,
-          "WBGT_MME": 25.97
+          "WBGT_MME": 25.83
         },
         "15": {
-          "UTCI_MME": 36.56,
-          "T2M_MME": 31.08,
-          "WBGT_MME": 25.7
+          "UTCI_MME": 36.41,
+          "T2M_MME": 31.11,
+          "WBGT_MME": 25.6
         },
         "16": {
-          "UTCI_MME": 35.84,
+          "UTCI_MME": 35.91,
           "T2M_MME": 30.81,
-          "WBGT_MME": 25.33
+          "WBGT_MME": 25.35
         },
         "17": {
-          "UTCI_MME": 33.9,
-          "T2M_MME": 30.06,
-          "WBGT_MME": 24.69
+          "UTCI_MME": 34.39,
+          "T2M_MME": 30.18,
+          "WBGT_MME": 24.79
         },
         "18": {
-          "UTCI_MME": 30.62,
-          "T2M_MME": 28.83,
-          "WBGT_MME": 23.9
+          "UTCI_MME": 31.35,
+          "T2M_MME": 29.13,
+          "WBGT_MME": 24.01
         },
         "19": {
-          "UTCI_MME": 23.91,
-          "T2M_MME": 26.96,
-          "WBGT_MME": 22.34
+          "UTCI_MME": 24.38,
+          "T2M_MME": 27.21,
+          "WBGT_MME": 22.39
         },
         "20": {
-          "UTCI_MME": 21.22,
-          "T2M_MME": 24.98,
+          "UTCI_MME": 21.45,
+          "T2M_MME": 25.26,
           "WBGT_MME": 21.2
         },
         "21": {
-          "UTCI_MME": 20.13,
-          "T2M_MME": 23.71,
-          "WBGT_MME": 20.54
+          "UTCI_MME": 20.07,
+          "T2M_MME": 23.88,
+          "WBGT_MME": 20.42
         },
         "22": {
-          "UTCI_MME": 20.35,
-          "T2M_MME": 23.03,
-          "WBGT_MME": 20.23
+          "UTCI_MME": 20.57,
+          "T2M_MME": 23.11,
+          "WBGT_MME": 20.17
         },
         "23": {
-          "UTCI_MME": 20.68,
-          "T2M_MME": 22.48,
-          "WBGT_MME": 20.02
+          "UTCI_MME": 20.62,
+          "T2M_MME": 22.56,
+          "WBGT_MME": 19.94
         }
       },
       "modelo": "ensemble"
@@ -233,8 +233,8 @@
     "2026-12-20": {
       "nivel": 3,
       "quedas_consecutivas": 0,
-      "gatilho": "UTCI ≥34°C por 7h (≥3h)",
-      "motivo": "Sensação térmica de 34 °C ou mais por 7 horas.",
+      "gatilho": "UTCI ≥34°C por 6h (≥3h)",
+      "motivo": "Sensação térmica de 34 °C ou mais por 6 horas.",
       "modelo": "ensemble"
     },
     "2026-12-21": {
