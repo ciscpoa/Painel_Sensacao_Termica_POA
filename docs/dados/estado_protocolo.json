@@ -85,11 +85,11 @@
       "gatilho": "UTCI ≥34°C por 8h (≥3h)",
       "motivo": "Sensação térmica de 34 °C ou mais por 8 horas.",
       "tmin_noite": 19.13224983215332,
-      "tmin_noite_seguinte": 20.88224983215332,
-      "tmin_recuperacao": 20.88224983215332,
+      "tmin_noite_seguinte": 20.857250213623047,
+      "tmin_recuperacao": 20.857250213623047,
       "madrugada_valida": true,
       "tipo_n2": null,
-      "pico_utci": 36.613186059439414,
+      "pico_utci": 36.581428474909615,
       "serie_horaria": {
         "0": {
           "UTCI_MME": 17.43,
@@ -142,74 +142,74 @@
           "WBGT_MME": 23.65
         },
         "10": {
-          "UTCI_MME": 35.03,
-          "T2M_MME": 26.81,
-          "WBGT_MME": 24.71
+          "UTCI_MME": 34.97,
+          "T2M_MME": 26.78,
+          "WBGT_MME": 24.65
         },
         "11": {
-          "UTCI_MME": 36.01,
-          "T2M_MME": 28.73,
-          "WBGT_MME": 25.51
+          "UTCI_MME": 35.95,
+          "T2M_MME": 28.66,
+          "WBGT_MME": 25.45
         },
         "12": {
-          "UTCI_MME": 35.83,
-          "T2M_MME": 30.36,
-          "WBGT_MME": 26.0
+          "UTCI_MME": 35.75,
+          "T2M_MME": 30.26,
+          "WBGT_MME": 26.01
         },
         "13": {
-          "UTCI_MME": 36.24,
-          "T2M_MME": 31.06,
-          "WBGT_MME": 26.76
+          "UTCI_MME": 36.11,
+          "T2M_MME": 30.96,
+          "WBGT_MME": 26.25
         },
         "14": {
-          "UTCI_MME": 36.61,
-          "T2M_MME": 31.23,
-          "WBGT_MME": 25.83
+          "UTCI_MME": 36.58,
+          "T2M_MME": 31.13,
+          "WBGT_MME": 25.85
         },
         "15": {
-          "UTCI_MME": 36.41,
-          "T2M_MME": 31.11,
-          "WBGT_MME": 25.6
+          "UTCI_MME": 36.48,
+          "T2M_MME": 31.03,
+          "WBGT_MME": 25.57
         },
         "16": {
-          "UTCI_MME": 35.91,
+          "UTCI_MME": 36.11,
           "T2M_MME": 30.81,
-          "WBGT_MME": 25.35
+          "WBGT_MME": 25.36
         },
         "17": {
-          "UTCI_MME": 34.39,
-          "T2M_MME": 30.18,
-          "WBGT_MME": 24.79
+          "UTCI_MME": 34.74,
+          "T2M_MME": 30.31,
+          "WBGT_MME": 24.81
         },
         "18": {
-          "UTCI_MME": 31.35,
-          "T2M_MME": 29.13,
-          "WBGT_MME": 24.01
+          "UTCI_MME": 31.72,
+          "T2M_MME": 29.31,
+          "WBGT_MME": 24.06
         },
         "19": {
-          "UTCI_MME": 24.38,
-          "T2M_MME": 27.21,
+          "UTCI_MME": 24.71,
+          "T2M_MME": 27.36,
           "WBGT_MME": 22.39
         },
         "20": {
-          "UTCI_MME": 21.45,
-          "T2M_MME": 25.26,
-          "WBGT_MME": 21.2
+          "UTCI_MME": 21.74,
+          "T2M_MME": 25.38,
+          "WBGT_MME": 21.24
         },
         "21": {
-          "UTCI_MME": 20.07,
-          "T2M_MME": 23.88,
-          "WBGT_MME": 20.42
+          "UTCI_MME": 20.21,
+          "T2M_MME": 23.96,
+          "WBGT_MME": 20.45
         },
         "22": {
           "UTCI_MME": 20.57,
-          "T2M_MME": 23.11,
-          "WBGT_MME": 20.17
+          "T2M_MME": 23.13,
+          "WBGT_MME": 20.15
         },
         "23": {
-          "UTCI_MME": 20.62,
+          "UTCI_MME": 20.65,
           "T2M_MME": 22.56,
-          "WBGT_MME": 19.94
+          "WBGT_MME": 19.9
         }
       },
       "modelo": "ensemble"
@@ -233,15 +233,15 @@
     "2026-12-20": {
       "nivel": 3,
       "quedas_consecutivas": 0,
-      "gatilho": "UTCI ≥34°C por 6h (≥3h)",
-      "motivo": "Sensação térmica de 34 °C ou mais por 6 horas.",
+      "gatilho": "UTCI ≥34°C por 3h (≥3h)",
+      "motivo": "Sensação térmica de 34 °C ou mais por 3 horas.",
       "modelo": "ensemble"
     },
     "2026-12-21": {
       "nivel": 4,
       "quedas_consecutivas": 0,
-      "gatilho": "UTCI ≥38°C por 3h (≥3h)",
-      "motivo": "Sensação térmica de 38 °C ou mais por 3 horas.",
+      "gatilho": "UTCI ≥38°C por 4h (≥3h)",
+      "motivo": "Sensação térmica de 38 °C ou mais por 4 horas.",
       "modelo": "ensemble"
     }
   },
