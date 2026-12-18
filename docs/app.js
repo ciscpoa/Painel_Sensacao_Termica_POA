@@ -6,6 +6,45 @@
   const $ = (id) => document.getElementById(id);
   if (!P) { $("alerta").textContent = "Não foi possível carregar a previsão. Recarregue a página."; return; }
 
+  // Garante layout responsivo dos cartões de faixas térmicas sem transbordamento de "no dia".
+  if (!document.getElementById("faixas-horas-estilo")) {
+    const estiloFaixas = document.createElement("style");
+    estiloFaixas.id = "faixas-horas-estilo";
+    estiloFaixas.textContent = `
+      .horas {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+        gap: 8px;
+      }
+      .faixa-horas {
+        box-sizing: border-box;
+        min-width: 0;
+        overflow-wrap: break-word;
+      }
+      .faixa-horas .resumo-faixa {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        min-width: 0;
+      }
+      .faixa-horas .resumo-faixa b {
+        font-size: clamp(1.15rem, 1.6vw, 1.55rem);
+        line-height: 1.05;
+        white-space: nowrap;
+      }
+      .faixa-horas .resumo-faixa .texto-resumo {
+        display: block;
+        font-size: 0.82rem;
+        font-weight: 600;
+        line-height: 1.2;
+        white-space: normal;
+        opacity: 0.9;
+      }
+    `;
+    document.head.append(estiloFaixas);
+  }
+
   // ------------------------------------------------------------------ formatação
   const LOC = d3.formatLocale({ decimal: ",", thousands: ".", grouping: [3], currency: ["R$", ""], minus: "−" });
   const f0 = LOC.format(".0f"), f1 = LOC.format(".1f");
@@ -240,7 +279,6 @@
     ctx.font = '500 24px "Public Sans", sans-serif';
     ctx.fillText(`${rotuloDia(d)}, ${ddmmaaaa(d.data)}`, 1140, 58);
 
-
     const nivel = `CALOR NÍVEL ${d.nivel}`;
     ctx.font = '800 54.6px "Public Sans", sans-serif';
     const larguraNivel = ctx.measureText(nivel).width + 100;
@@ -422,87 +460,81 @@
   }
 
   function renderSensacao() {
-  const d = DIAS[selecionado], est = estacaoSelecionada;
-  const atual = sensacaoAgora(d), ehAtual = atual !== null;
-  const modoEst = est != null;
+    const d = DIAS[selecionado], est = estacaoSelecionada;
+    const atual = sensacaoAgora(d), ehAtual = atual !== null;
+    const modoEst = est != null;
 
-  const valor = modoEst ? est.utci_c : (ehAtual ? atual.valor : d.sensacao.max);
-  const hora = modoEst ? (est.observed_at_local || "leitura atual") : (ehAtual ? `às ${atual.hora}` : `às ${d.sensacao.h_max}`);
-  const grupos = FAIXAS.map((f) => ({ f, periodos: segmentosFaixa(d, f) })).filter((g) => g.periodos.length)
-    .sort((a, b) => a.f.de - b.f.de);
+    const valor = modoEst ? est.utci_c : (ehAtual ? atual.valor : d.sensacao.max);
+    const hora = modoEst ? (est.observed_at_local || "leitura atual") : (ehAtual ? `às ${atual.hora}` : `às ${d.sensacao.h_max}`);
+    const grupos = FAIXAS.map((f) => ({ f, periodos: segmentosFaixa(d, f) })).filter((g) => g.periodos.length)
+      .sort((a, b) => a.f.de - b.f.de);
 
-  const ventoKmh = est?.vento_ms == null ? null : Number(est.vento_ms) * 3.6;
-  const rajadaKmh = est?.vento_rajada_ms == null ? null : Number(est.vento_rajada_ms) * 3.6;
-  const uvHelper = est?.uv_helper_diagnostico ?? est?.uv ?? null;
+    const ventoKmh = est?.vento_ms == null ? null : Number(est.vento_ms) * 3.6;
+    const rajadaKmh = est?.vento_rajada_ms == null ? null : Number(est.vento_rajada_ms) * 3.6;
+    const uvHelper = est?.uv_helper_diagnostico ?? est?.uv ?? null;
 
-  // Botão para voltar ao dia atual quando outro dia foi escolhido em "Próximos dias".
-  const indiceHoje = DIAS.findIndex((dia) => dia.data === AGORA.data);
-  const mostrarVoltarHoje = !modoEst && indiceHoje >= 0 && selecionado !== indiceHoje;
+    // Botão para voltar ao dia atual quando outro dia foi escolhido em "Próximos dias".
+    const indiceHoje = DIAS.findIndex((dia) => dia.data === AGORA.data);
+    const mostrarVoltarHoje = !modoEst && indiceHoje >= 0 && selecionado !== indiceHoje;
 
-  trocar($("sensacao"),
-    el("div", { class: "cab-sensacao" },
-      el("h2", { class: "rotulo" },
-        modoEst ? `Sensação térmica · ${est.estacao}` : (ehAtual ? "Sensação térmica atual" : "Sensação térmica máxima"),
-        el("small", {}, modoEst ? "leitura da estação selecionada no mapa" : (ehAtual ? "" : "pico previsto para o dia selecionado"))),
-      mostrarVoltarHoje ? el("button", { class: "btn-hoje", type: "button", "aria-label": "Voltar para a sensação térmica atual",
-        onclick: () => { estacaoSelecionada = null; selecionado = indiceHoje; renderTudo(); } }, "Voltar para hoje") : null),
-    modoEst ? el("div", { class: "banner-estacao" },
-      el("span", {}, "Estação: ", el("strong", {}, est.estacao), ` (${est.faixa || "—"})`),
-      el("button", { class: "btn-voltar", type: "button", onclick: () => { estacaoSelecionada = null; renderSensacao(); } }, "Voltar")) : null,
-    el("div", { class: "valor" },
-      el("strong", {}, grau(valor)),
-      el("span", { class: "hora" }, hora)),
-        modoEst ? el("div", { class: "grade-estacao" },
-
-      // Primeira linha
-      el("div", {},
-        el("span", {}, "Temperatura do ar"),
-        el("strong", {}, est.ta_c == null ? "—" : `${f1(est.ta_c)} °C`)
-      ),
-
-      el("div", {},
-        el("span", {}, "Chuva"),
-        el("strong", {}, est.chuva_mm == null ? "—" : `${f1(est.chuva_mm)} mm`)
-      ),
-
-      el("div", {},
-        el("span", {}, urEstimada(est) ? "Umidade (estimada)" : "Umidade"),
-        el("strong", {}, est.ur_pct == null ? "—" : `${f0(est.ur_pct)}%`)
-      ),
-
-      // Segunda linha
-      el("div", {},
-        el("span", {}, "Índice UV"),
-        el("strong", {}, uvHelper == null ? "—" : f1(uvHelper))
-      ),
-
-      el("div", {},
-        el("span", {}, "Vento"),
-        el("strong", {}, ventoKmh == null ? "—" : `${f1(ventoKmh)} km/h`)
-      ),
-
-      el("div", {},
-        el("span", {}, "Rajada de vento"),
-        el("strong", {}, rajadaKmh == null || !Number.isFinite(rajadaKmh)
-          ? "—"
-          : `${f1(rajadaKmh)} km/h`)
-      ),
-    ) : (ehAtual ? el("p", { class: "maximo" }, `Máxima prevista hoje: ${grau(d.sensacao.max)} às ${d.sensacao.h_max}`) : null),
-    modoEst ? notaRadiacao(est) : null,
-    valor != null ? regua(valor, modoEst || ehAtual) : null,
-    el("div", { class: "rotulo-grupo" }, "Quantas horas do dia ficam em cada faixa de estresse térmico"),
-    el("div", { class: "horas", "aria-label": "Quantidade de horas do dia em cada faixa de estresse térmico" }, ...grupos.map(({ f, periodos }) => {
-      const total = periodos.reduce((n, g) => n + g.fim - g.inicio + 1, 0), periodo = textoPeriodos(periodos);
-      const rotulo = f.nome === "Sem estresse térmico" ? "Sem estresse térmico" : `Estresse térmico ${f.rotulo.replace(/^estresse\s+/, "")}`;
-      const horas = `${total} ${total === 1 ? "hora" : "horas"}`;
-      return el("div", { class: "faixa-horas", style: `background:${f.cor};color:${textoFaixa(f)}`, title: `${horas} no dia · ${f.rotulo} · ${periodo}` },
-        el("div", { class: "resumo-faixa" }, el("b", {}, horas), el("span", { class: "texto-resumo" }, " no dia")),
-        listaPeriodos(periodos),
-        el("span", { class: "rotulo-estresse" }, rotulo));
-    })),
-    el("p", { class: "explica" }, "A sensação térmica é calculada a partir da temperatura do ar, radiação solar, umidade e vento. Os alertas consideram também a duração do calor e o acúmulo entre dias."),
-  );
-}
+    trocar($("sensacao"),
+      el("div", { class: "cab-sensacao" },
+        el("h2", { class: "rotulo" },
+          modoEst ? `Sensação térmica · ${est.estacao}` : (ehAtual ? "Sensação térmica atual" : "Sensação térmica máxima"),
+          el("small", {}, modoEst ? "leitura da estação selecionada no mapa" : (ehAtual ? "" : "pico previsto para o dia selecionado"))),
+        mostrarVoltarHoje ? el("button", { class: "btn-hoje", type: "button", "aria-label": "Voltar para a sensação térmica atual",
+          onclick: () => { estacaoSelecionada = null; selecionado = indiceHoje; renderTudo(); } }, "Voltar para hoje") : null),
+      modoEst ? el("div", { class: "banner-estacao" },
+        el("span", {}, "Estação: ", el("strong", {}, est.estacao), ` (${est.faixa || "—"})`),
+        el("button", { class: "btn-voltar", type: "button", onclick: () => { estacaoSelecionada = null; renderSensacao(); } }, "Voltar")) : null,
+      el("div", { class: "valor" },
+        el("strong", {}, grau(valor)),
+        el("span", { class: "hora" }, hora)),
+      modoEst ? el("div", { class: "grade-estacao" },
+        // Primeira linha
+        el("div", {},
+          el("span", {}, "Temperatura do ar"),
+          el("strong", {}, est.ta_c == null ? "—" : `${f1(est.ta_c)} °C`)
+        ),
+        el("div", {},
+          el("span", {}, "Chuva"),
+          el("strong", {}, est.chuva_mm == null ? "—" : `${f1(est.chuva_mm)} mm`)
+        ),
+        el("div", {},
+          el("span", {}, urEstimada(est) ? "Umidade (estimada)" : "Umidade"),
+          el("strong", {}, est.ur_pct == null ? "—" : `${f0(est.ur_pct)}%`)
+        ),
+        // Segunda linha
+        el("div", {},
+          el("span", {}, "Índice UV"),
+          el("strong", {}, uvHelper == null ? "—" : f1(uvHelper))
+        ),
+        el("div", {},
+          el("span", {}, "Vento"),
+          el("strong", {}, ventoKmh == null ? "—" : `${f1(ventoKmh)} km/h`)
+        ),
+        el("div", {},
+          el("span", {}, "Rajada de vento"),
+          el("strong", {}, rajadaKmh == null || !Number.isFinite(rajadaKmh)
+            ? "—"
+            : `${f1(rajadaKmh)} km/h`)
+        )
+      ) : (ehAtual ? el("p", { class: "maximo" }, `Máxima prevista hoje: ${grau(d.sensacao.max)} às ${d.sensacao.h_max}`) : null),
+      modoEst ? notaRadiacao(est) : null,
+      valor != null ? regua(valor, modoEst || ehAtual) : null,
+      el("div", { class: "rotulo-grupo" }, "Quantas horas do dia ficam em cada faixa de estresse térmico"),
+      el("div", { class: "horas", "aria-label": "Quantidade de horas do dia em cada faixa de estresse térmico" }, ...grupos.map(({ f, periodos }) => {
+        const total = periodos.reduce((n, g) => n + g.fim - g.inicio + 1, 0), periodo = textoPeriodos(periodos);
+        const rotulo = f.nome === "Sem estresse térmico" ? "Sem estresse térmico" : `Estresse térmico ${f.rotulo.replace(/^estresse\s+/, "")}`;
+        const horas = `${total} ${total === 1 ? "hora" : "horas"}`;
+        return el("div", { class: "faixa-horas", style: `background:${f.cor};color:${textoFaixa(f)}`, title: `${horas} no dia · ${f.rotulo} · ${periodo}` },
+          el("div", { class: "resumo-faixa" }, el("b", {}, horas), el("span", { class: "texto-resumo" }, "no dia")),
+          listaPeriodos(periodos),
+          el("span", { class: "rotulo-estresse" }, rotulo));
+      })),
+      el("p", { class: "explica" }, "A sensação térmica é calculada a partir da temperatura do ar, radiação solar, umidade e vento. Os alertas consideram também a duração do calor e o acúmulo entre dias."),
+    );
+  }
 
   function renderUV() {
     const d = DIAS[selecionado], info = d.uv, alvo = $("uv");
@@ -821,1071 +853,1071 @@
     if (w === larguraAnterior) return;
     larguraAnterior = w; clearTimeout(espera); espera = setTimeout(desenharGraficos, 150);
   }).observe(document.querySelector("main"));
+
   function iniciarMapa() {
-  if (typeof maplibregl === "undefined" || !$("mapa-utci")) return;
+    if (typeof maplibregl === "undefined" || !$("mapa-utci")) return;
 
-  const geojsonVazio = { type: "FeatureCollection", features: [] };
-  let estacoesFC = geojsonVazio;
-  let territoriosFC = geojsonVazio;
-  let alertasSubprefeiturasFC = geojsonVazio;
-  let avisosDefesaCivil = null;
-  let dadosEstacoesCarregados = false;
-  let mapaCarregado = false;
-  let mapaEnquadrado = false;
-  let enquadramentoAgendado = false;
-  let atualizacaoEmAndamento = false;
-  let eventosEstacoesRegistrados = false;
-  let eventosDefesaCivilRegistrados = false;
+    const geojsonVazio = { type: "FeatureCollection", features: [] };
+    let estacoesFC = geojsonVazio;
+    let territoriosFC = geojsonVazio;
+    let alertasSubprefeiturasFC = geojsonVazio;
+    let avisosDefesaCivil = null;
+    let dadosEstacoesCarregados = false;
+    let mapaCarregado = false;
+    let mapaEnquadrado = false;
+    let enquadramentoAgendado = false;
+    let atualizacaoEmAndamento = false;
+    let eventosEstacoesRegistrados = false;
+    let eventosDefesaCivilRegistrados = false;
 
-  const RMPA = [[-52.22, -30.69], [-50.31, -29.42]];
-  const ESTILO_RUAS = "https://tiles.openfreemap.org/styles/liberty";
+    const RMPA = [[-52.22, -30.69], [-50.31, -29.42]];
+    const ESTILO_RUAS = "https://tiles.openfreemap.org/styles/liberty";
 
-  // Corrige explicitamente o contraste dos popups em tema escuro e claro.
-  if (!document.getElementById("popup-legivel-estilo")) {
-    const estiloPopup = document.createElement("style");
-    estiloPopup.id = "popup-legivel-estilo";
-    estiloPopup.textContent = `
-      .maplibregl-popup.popup-legivel {
-        z-index: 10000 !important;
-      }
-      .maplibregl-ctrl-bottom-left {
-        z-index: 2 !important;
-      }
-      .maplibregl-popup.popup-legivel .maplibregl-popup-content {
-        color: #111827 !important; background: #ffffff !important;
-        font: 14px/1.5 Arial, sans-serif !important;
-      }
-      .maplibregl-popup.popup-legivel .maplibregl-popup-content * {
-        color: #111827 !important;
-      }
-      .maplibregl-popup.popup-legivel .maplibregl-popup-content a {
-        color: #006d77 !important; text-decoration: underline;
-      }
-    `;
-    document.head.append(estiloPopup);
-  }
-
-  const map = new maplibregl.Map({
-    container: "mapa-utci",
-    style: ESTILO_RUAS,
-    // Centro inicial provisório. Assim que o GeoJSON chega, o enquadramento
-    // definitivo é calculado a partir do bbox real das 17 subprefeituras.
-    center: [-51.1556, -30.1000],
-    zoom: 9.5,
-    maxBounds: RMPA,
-    maxPitch: 0,
-    attributionControl: true,
-  });
-  map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
-  map.addControl(controleLegendaDefesaCivil(), "bottom-left");
-
-  function atualizarIndicador(texto, erro = false) {
-    const indicador = $("mapa-atualizado");
-    if (!indicador) return;
-    indicador.textContent = texto;
-    indicador.dataset.estado = erro ? "erro" : "normal";
-  }
-
-  function ehFeatureCollection(obj) {
-    return obj && obj.type === "FeatureCollection" && Array.isArray(obj.features);
-  }
-
-  function extrairColecoes(payload) {
-    const estacoes = payload?.estacoes || payload?.stations || payload?.pontos_estacoes;
-    const territorios = payload?.territorios || payload?.subprefeituras || payload?.territories;
-    return {
-      estacoes: ehFeatureCollection(estacoes) ? estacoes : null,
-      territorios: ehFeatureCollection(territorios) ? territorios : null,
-    };
-  }
-
-  function horarioLocal(valor) {
-    if (!valor) return null;
-    const data = new Date(valor);
-    if (Number.isNaN(data.getTime())) return null;
-    return new Intl.DateTimeFormat("pt-BR", {
-      timeZone: "America/Sao_Paulo",
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).format(data);
-  }
-
-  // Níveis publicados pela API regional do POA Clima.
-  const CORES_DEFESA_CIVIL = {
-    sem_aviso: { cor: "#22c55e", texto: "#ffffff", formato: "circulo", rotulo: "Sem risco (monitoramento)" },
-    amarelo: { cor: "#facc15", texto: "#172033", formato: "triangulo", rotulo: "Aviso de atenção" },
-    laranja: { cor: "#f97316", texto: "#ffffff", formato: "triangulo", rotulo: "Alerta de risco alto" },
-    vermelho: { cor: "#e11d48", texto: "#ffffff", formato: "triangulo", rotulo: "Alerta de risco muito alto" },
-    roxo: { cor: "#a855f7", texto: "#ffffff", formato: "triangulo", rotulo: "Alerta de risco extremo" },
-    indefinido: { cor: "#64748b", texto: "#ffffff", formato: "triangulo", rotulo: "Consulta não validada" },
-  };
-  const ESTADO_POR_CRITICALITY = {
-    noRisk: "sem_aviso",
-    attention_notice: "amarelo",
-    high_risk: "laranja",
-    very_high_risk: "vermelho",
-    extreme_risk: "roxo",
-  };
-
-  // ------------------------------------------------------------------
-  // Posicionamento dos alertas da Defesa Civil dentro das subprefeituras
-  // ------------------------------------------------------------------
-  function metricasAnel(ring) {
-    if (!Array.isArray(ring) || ring.length < 3) return null;
-    let somaCross = 0;
-    let somaX = 0;
-    let somaY = 0;
-    let somaXSimples = 0;
-    let somaYSimples = 0;
-    let n = 0;
-
-    for (let i = 0; i < ring.length - 1; i++) {
-      const a = ring[i];
-      const b = ring[i + 1];
-      if (!Array.isArray(a) || !Array.isArray(b)) continue;
-      const x1 = Number(a[0]), y1 = Number(a[1]);
-      const x2 = Number(b[0]), y2 = Number(b[1]);
-      if (![x1, y1, x2, y2].every(Number.isFinite)) continue;
-      const cross = x1 * y2 - x2 * y1;
-      somaCross += cross;
-      somaX += (x1 + x2) * cross;
-      somaY += (y1 + y2) * cross;
-      somaXSimples += x1;
-      somaYSimples += y1;
-      n += 1;
-    }
-
-    if (n === 0) return null;
-    if (Math.abs(somaCross) < 1e-14) {
-      return { area: 0, centro: [somaXSimples / n, somaYSimples / n] };
-    }
-    return {
-      area: Math.abs(somaCross) / 2,
-      centro: [somaX / (3 * somaCross), somaY / (3 * somaCross)],
-    };
-  }
-
-  function metricasPoligono(anéis) {
-    if (!Array.isArray(anéis) || !anéis.length) return null;
-    let areaLiquida = 0;
-    let somaX = 0;
-    let somaY = 0;
-    anéis.forEach((anel, indice) => {
-      const m = metricasAnel(anel);
-      if (!m || !m.area) return;
-      const sinal = indice === 0 ? 1 : -1; // desconta os vazios internos
-      areaLiquida += sinal * m.area;
-      somaX += sinal * m.area * m.centro[0];
-      somaY += sinal * m.area * m.centro[1];
-    });
-    if (areaLiquida <= 1e-14) return null;
-    return { area: areaLiquida, centro: [somaX / areaLiquida, somaY / areaLiquida] };
-  }
-
-  function centroideGeometria(geometria) {
-    if (!geometria) return null;
-    const poligonos = geometria.type === "Polygon"
-      ? [geometria.coordinates]
-      : geometria.type === "MultiPolygon" ? geometria.coordinates : [];
-    let areaTotal = 0;
-    let somaX = 0;
-    let somaY = 0;
-    for (const poligono of poligonos) {
-      const m = metricasPoligono(poligono);
-      if (!m || !m.area) continue;
-      areaTotal += m.area;
-      somaX += m.area * m.centro[0];
-      somaY += m.area * m.centro[1];
-    }
-    return areaTotal > 0 ? [somaX / areaTotal, somaY / areaTotal] : null;
-  }
-
-  function pontoDentroAnel(ponto, ring) {
-    if (!Array.isArray(ring) || ring.length < 4) return false;
-    const x = Number(ponto[0]), y = Number(ponto[1]);
-    let dentro = false;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const xi = Number(ring[i][0]), yi = Number(ring[i][1]);
-      const xj = Number(ring[j][0]), yj = Number(ring[j][1]);
-      const cruza = ((yi > y) !== (yj > y)) &&
-        (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-15) + xi);
-      if (cruza) dentro = !dentro;
-    }
-    return dentro;
-  }
-
-  function pontoDentroGeometria(ponto, geometria) {
-    if (!Array.isArray(ponto) || !geometria) return false;
-    const poligonos = geometria.type === "Polygon"
-      ? [geometria.coordinates]
-      : geometria.type === "MultiPolygon" ? geometria.coordinates : [];
-    return poligonos.some((poligono) => {
-      if (!Array.isArray(poligono) || !poligono.length || !pontoDentroAnel(ponto, poligono[0])) return false;
-      return !poligono.slice(1).some((buraco) => pontoDentroAnel(ponto, buraco));
-    });
-  }
-
-  function boundsGeometria(geometria) {
-    let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
-    function visitar(valor) {
-      if (!Array.isArray(valor)) return;
-      if (valor.length >= 2 && typeof valor[0] === "number" && typeof valor[1] === "number") {
-        minLon = Math.min(minLon, valor[0]);
-        minLat = Math.min(minLat, valor[1]);
-        maxLon = Math.max(maxLon, valor[0]);
-        maxLat = Math.max(maxLat, valor[1]);
-        return;
-      }
-      valor.forEach(visitar);
-    }
-    visitar(geometria?.coordinates);
-    if (![minLon, minLat, maxLon, maxLat].every(Number.isFinite)) return null;
-    return { minLon, minLat, maxLon, maxLat };
-  }
-
-  function distanciaMetros(a, b) {
-    const latMedia = ((a[1] + b[1]) / 2) * Math.PI / 180;
-    const dx = (a[0] - b[0]) * 111320 * Math.cos(latMedia);
-    const dy = (a[1] - b[1]) * 110574;
-    return Math.hypot(dx, dy);
-  }
-
-  // Se o centroide cair fora de um polígono côncavo ou de uma ilha,
-  // procura o ponto interno mais próximo dele. ponto_mapa é o fallback
-  // representativo calculado no processamento Python.
-  function centroInternoSubprefeitura(territorio) {
-    const geometria = territorio?.geometry;
-    const props = territorio?.properties || {};
-    const centroide = centroideGeometria(geometria);
-    if (centroide && pontoDentroGeometria(centroide, geometria)) return centroide;
-
-    let melhor = null;
-    let melhorDistancia = Infinity;
-    const representante = Array.isArray(props.ponto_mapa) ? props.ponto_mapa.map(Number) : null;
-    if (representante && pontoDentroGeometria(representante, geometria)) {
-      melhor = representante;
-      melhorDistancia = centroide ? distanciaMetros(representante, centroide) : 0;
-    }
-
-    if (!centroide) return melhor;
-    const bounds = boundsGeometria(geometria);
-    if (!bounds) return melhor;
-
-    const n = 25;
-    for (let ix = 0; ix < n; ix++) {
-      const lon = bounds.minLon + ((ix + 0.5) / n) * (bounds.maxLon - bounds.minLon);
-      for (let iy = 0; iy < n; iy++) {
-        const lat = bounds.minLat + ((iy + 0.5) / n) * (bounds.maxLat - bounds.minLat);
-        const candidato = [lon, lat];
-        if (!pontoDentroGeometria(candidato, geometria)) continue;
-        const distancia = distanciaMetros(candidato, centroide);
-        if (distancia < melhorDistancia) {
-          melhor = candidato;
-          melhorDistancia = distancia;
+    // Corrige explicitamente o contraste dos popups em tema escuro e claro.
+    if (!document.getElementById("popup-legivel-estilo")) {
+      const estiloPopup = document.createElement("style");
+      estiloPopup.id = "popup-legivel-estilo";
+      estiloPopup.textContent = `
+        .maplibregl-popup.popup-legivel {
+          z-index: 10000 !important;
         }
-      }
-    }
-    return melhor;
-  }
-
-  function distanciaTela(a, b) {
-    return Math.hypot(a.x - b.x, a.y - b.y);
-  }
-
-  function distanciaPontoSegmentoTela(p, a, b) {
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const comprimento2 = dx * dx + dy * dy;
-    if (comprimento2 <= 1e-9) return distanciaTela(p, a);
-    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / comprimento2));
-    return distanciaTela(p, { x: a.x + t * dx, y: a.y + t * dy });
-  }
-
-  // Projeta todos os limites do polígono para pixels. Inclui os anéis internos
-  // (vazios) para que nenhum alerta seja colocado junto a uma margem ou lago.
-  function obterSegmentosBordaTela(geometria) {
-    const poligonos = geometria?.type === "Polygon"
-      ? [geometria.coordinates]
-      : geometria?.type === "MultiPolygon" ? geometria.coordinates : [];
-    const segmentos = [];
-    for (const poligono of poligonos) {
-      for (const anel of (poligono || [])) {
-        for (let i = 0; i < anel.length - 1; i++) {
-          const a = anel[i], b = anel[i + 1];
-          if (!Array.isArray(a) || !Array.isArray(b)) continue;
-          const pa = map.project([Number(a[0]), Number(a[1])]);
-          const pb = map.project([Number(b[0]), Number(b[1])]);
-          if (![pa.x, pa.y, pb.x, pb.y].every(Number.isFinite)) continue;
-          segmentos.push({ a: pa, b: pb });
+        .maplibregl-ctrl-bottom-left {
+          z-index: 2 !important;
         }
-      }
+        .maplibregl-popup.popup-legivel .maplibregl-popup-content {
+          color: #111827 !important; background: #ffffff !important;
+          font: 14px/1.5 Arial, sans-serif !important;
+        }
+        .maplibregl-popup.popup-legivel .maplibregl-popup-content * {
+          color: #111827 !important;
+        }
+        .maplibregl-popup.popup-legivel .maplibregl-popup-content a {
+          color: #006d77 !important; text-decoration: underline;
+        }
+      `;
+      document.head.append(estiloPopup);
     }
-    return segmentos;
-  }
 
-  function distanciaMinimaBordaTela(ponto, segmentos) {
-    let menor = Infinity;
-    for (const segmento of segmentos) {
-      menor = Math.min(menor, distanciaPontoSegmentoTela(ponto, segmento.a, segmento.b));
-      if (menor <= 0.5) return 0;
-    }
-    return menor;
-  }
+    const map = new maplibregl.Map({
+      container: "mapa-utci",
+      style: ESTILO_RUAS,
+      // Centro inicial provisório. Assim que o GeoJSON chega, o enquadramento
+      // definitivo é calculado a partir do bbox real das 17 subprefeituras.
+      center: [-51.1556, -30.1000],
+      zoom: 9.5,
+      maxBounds: RMPA,
+      maxPitch: 0,
+      attributionControl: true,
+    });
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
+    map.addControl(controleLegendaDefesaCivil(), "bottom-left");
 
-  function limitesSegmentosTela(segmentos) {
-    if (!segmentos.length) return null;
-    const xs = [], ys = [];
-    for (const s of segmentos) {
-      xs.push(s.a.x, s.b.x);
-      ys.push(s.a.y, s.b.y);
+    function atualizarIndicador(texto, erro = false) {
+      const indicador = $("mapa-atualizado");
+      if (!indicador) return;
+      indicador.textContent = texto;
+      indicador.dataset.estado = erro ? "erro" : "normal";
     }
-    return {
-      minX: Math.min(...xs), maxX: Math.max(...xs),
-      minY: Math.min(...ys), maxY: Math.max(...ys),
+
+    function ehFeatureCollection(obj) {
+      return obj && obj.type === "FeatureCollection" && Array.isArray(obj.features);
+    }
+
+    function extrairColecoes(payload) {
+      const estacoes = payload?.estacoes || payload?.stations || payload?.pontos_estacoes;
+      const territorios = payload?.territorios || payload?.subprefeituras || payload?.territories;
+      return {
+        estacoes: ehFeatureCollection(estacoes) ? estacoes : null,
+        territorios: ehFeatureCollection(territorios) ? territorios : null,
+      };
+    }
+
+    function horarioLocal(valor) {
+      if (!valor) return null;
+      const data = new Date(valor);
+      if (Number.isNaN(data.getTime())) return null;
+      return new Intl.DateTimeFormat("pt-BR", {
+        timeZone: "America/Sao_Paulo",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).format(data);
+    }
+
+    // Níveis publicados pela API regional do POA Clima.
+    const CORES_DEFESA_CIVIL = {
+      sem_aviso: { cor: "#22c55e", texto: "#ffffff", formato: "circulo", rotulo: "Sem risco (monitoramento)" },
+      amarelo: { cor: "#facc15", texto: "#172033", formato: "triangulo", rotulo: "Aviso de atenção" },
+      laranja: { cor: "#f97316", texto: "#ffffff", formato: "triangulo", rotulo: "Alerta de risco alto" },
+      vermelho: { cor: "#e11d48", texto: "#ffffff", formato: "triangulo", rotulo: "Alerta de risco muito alto" },
+      roxo: { cor: "#a855f7", texto: "#ffffff", formato: "triangulo", rotulo: "Alerta de risco extremo" },
+      indefinido: { cor: "#64748b", texto: "#ffffff", formato: "triangulo", rotulo: "Consulta não validada" },
     };
-  }
+    const ESTADO_POR_CRITICALITY = {
+      noRisk: "sem_aviso",
+      attention_notice: "amarelo",
+      high_risk: "laranja",
+      very_high_risk: "vermelho",
+      extreme_risk: "roxo",
+    };
 
-  function escolherCentroComMargem(territorio, centro, segmentos, margemMinima) {
-    const geometria = territorio?.geometry;
-    const telaCentro = map.project(centro);
-    const margemCentro = distanciaMinimaBordaTela(telaCentro, segmentos);
-    if (pontoDentroGeometria(centro, geometria) && margemCentro >= margemMinima) return centro;
+    // ------------------------------------------------------------------
+    // Posicionamento dos alertas da Defesa Civil dentro das subprefeituras
+    // ------------------------------------------------------------------
+    function metricasAnel(ring) {
+      if (!Array.isArray(ring) || ring.length < 3) return null;
+      let somaCross = 0;
+      let somaX = 0;
+      let somaY = 0;
+      let somaXSimples = 0;
+      let somaYSimples = 0;
+      let n = 0;
 
-    // Primeiro tenta pequenas correções em torno do centroide. A primeira
-    // coroa com espaço interno suficiente mantém o marcador visualmente central.
-    for (let raio = 4; raio <= 100; raio += 4) {
+      for (let i = 0; i < ring.length - 1; i++) {
+        const a = ring[i];
+        const b = ring[i + 1];
+        if (!Array.isArray(a) || !Array.isArray(b)) continue;
+        const x1 = Number(a[0]), y1 = Number(a[1]);
+        const x2 = Number(b[0]), y2 = Number(b[1]);
+        if (![x1, y1, x2, y2].every(Number.isFinite)) continue;
+        const cross = x1 * y2 - x2 * y1;
+        somaCross += cross;
+        somaX += (x1 + x2) * cross;
+        somaY += (y1 + y2) * cross;
+        somaXSimples += x1;
+        somaYSimples += y1;
+        n += 1;
+      }
+
+      if (n === 0) return null;
+      if (Math.abs(somaCross) < 1e-14) {
+        return { area: 0, centro: [somaXSimples / n, somaYSimples / n] };
+      }
+      return {
+        area: Math.abs(somaCross) / 2,
+        centro: [somaX / (3 * somaCross), somaY / (3 * somaCross)],
+      };
+    }
+
+    function metricasPoligono(aneis) {
+      if (!Array.isArray(aneis) || !aneis.length) return null;
+      let areaLiquida = 0;
+      let somaX = 0;
+      let somaY = 0;
+      aneis.forEach((anel, indice) => {
+        const m = metricasAnel(anel);
+        if (!m || !m.area) return;
+        const sinal = indice === 0 ? 1 : -1; // desconta os vazios internos
+        areaLiquida += sinal * m.area;
+        somaX += sinal * m.area * m.centro[0];
+        somaY += sinal * m.area * m.centro[1];
+      });
+      if (areaLiquida <= 1e-14) return null;
+      return { area: areaLiquida, centro: [somaX / areaLiquida, somaY / areaLiquida] };
+    }
+
+    function centroideGeometria(geometria) {
+      if (!geometria) return null;
+      const poligonos = geometria.type === "Polygon"
+        ? [geometria.coordinates]
+        : geometria.type === "MultiPolygon" ? geometria.coordinates : [];
+      let areaTotal = 0;
+      let somaX = 0;
+      let somaY = 0;
+      for (const poligono of poligonos) {
+        const m = metricasPoligono(poligono);
+        if (!m || !m.area) continue;
+        areaTotal += m.area;
+        somaX += m.area * m.centro[0];
+        somaY += m.area * m.centro[1];
+      }
+      return areaTotal > 0 ? [somaX / areaTotal, somaY / areaTotal] : null;
+    }
+
+    function pontoDentroAnel(ponto, ring) {
+      if (!Array.isArray(ring) || ring.length < 4) return false;
+      const x = Number(ponto[0]), y = Number(ponto[1]);
+      let dentro = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const xi = Number(ring[i][0]), yi = Number(ring[i][1]);
+        const xj = Number(ring[j][0]), yj = Number(ring[j][1]);
+        const cruza = ((yi > y) !== (yj > y)) &&
+          (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-15) + xi);
+        if (cruza) dentro = !dentro;
+      }
+      return dentro;
+    }
+
+    function pontoDentroGeometria(ponto, geometria) {
+      if (!Array.isArray(ponto) || !geometria) return false;
+      const poligonos = geometria.type === "Polygon"
+        ? [geometria.coordinates]
+        : geometria.type === "MultiPolygon" ? geometria.coordinates : [];
+      return poligonos.some((poligono) => {
+        if (!Array.isArray(poligono) || !poligono.length || !pontoDentroAnel(ponto, poligono[0])) return false;
+        return !poligono.slice(1).some((buraco) => pontoDentroAnel(ponto, buraco));
+      });
+    }
+
+    function boundsGeometria(geometria) {
+      let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
+      function visitar(valor) {
+        if (!Array.isArray(valor)) return;
+        if (valor.length >= 2 && typeof valor[0] === "number" && typeof valor[1] === "number") {
+          minLon = Math.min(minLon, valor[0]);
+          minLat = Math.min(minLat, valor[1]);
+          maxLon = Math.max(maxLon, valor[0]);
+          maxLat = Math.max(maxLat, valor[1]);
+          return;
+        }
+        valor.forEach(visitar);
+      }
+      visitar(geometria?.coordinates);
+      if (![minLon, minLat, maxLon, maxLat].every(Number.isFinite)) return null;
+      return { minLon, minLat, maxLon, maxLat };
+    }
+
+    function distanciaMetros(a, b) {
+      const latMedia = ((a[1] + b[1]) / 2) * Math.PI / 180;
+      const dx = (a[0] - b[0]) * 111320 * Math.cos(latMedia);
+      const dy = (a[1] - b[1]) * 110574;
+      return Math.hypot(dx, dy);
+    }
+
+    // Se o centroide cair fora de um polígono côncavo ou de uma ilha,
+    // procura o ponto interno mais próximo dele. ponto_mapa é o fallback
+    // representativo calculado no processamento Python.
+    function centroInternoSubprefeitura(territorio) {
+      const geometria = territorio?.geometry;
+      const props = territorio?.properties || {};
+      const centroide = centroideGeometria(geometria);
+      if (centroide && pontoDentroGeometria(centroide, geometria)) return centroide;
+
       let melhor = null;
-      let melhorMargem = -Infinity;
-      for (let angulo = 0; angulo < 360; angulo += 15) {
-        const rad = angulo * Math.PI / 180;
-        const tela = {
-          x: telaCentro.x + raio * Math.cos(rad),
-          y: telaCentro.y + raio * Math.sin(rad),
-        };
-        const ll = map.unproject([tela.x, tela.y]);
-        const candidato = [ll.lng, ll.lat];
-        if (!pontoDentroGeometria(candidato, geometria)) continue;
-        const margem = distanciaMinimaBordaTela(tela, segmentos);
-        if (margem >= margemMinima && margem > melhorMargem) {
-          melhor = candidato;
-          melhorMargem = margem;
-        }
+      let melhorDistancia = Infinity;
+      const representante = Array.isArray(props.ponto_mapa) ? props.ponto_mapa.map(Number) : null;
+      if (representante && pontoDentroGeometria(representante, geometria)) {
+        melhor = representante;
+        melhorDistancia = centroide ? distanciaMetros(representante, centroide) : 0;
       }
-      if (melhor) return melhor;
-    }
 
-    // Se o centro estiver numa área muito estreita, procura no território todo
-    // um ponto que respeite a margem e seja o mais próximo possível do centro.
-    const bounds = limitesSegmentosTela(segmentos);
-    if (!bounds) return centro;
-    let melhorSeguro = null;
-    let melhorDistancia = Infinity;
-    let melhorInterior = centro;
-    let maiorMargem = margemCentro;
-    const colunas = 30, linhas = 30;
-    for (let ix = 0; ix < colunas; ix++) {
-      const x = bounds.minX + ((ix + 0.5) / colunas) * (bounds.maxX - bounds.minX);
-      for (let iy = 0; iy < linhas; iy++) {
-        const y = bounds.minY + ((iy + 0.5) / linhas) * (bounds.maxY - bounds.minY);
-        const ll = map.unproject([x, y]);
-        const candidato = [ll.lng, ll.lat];
-        if (!pontoDentroGeometria(candidato, geometria)) continue;
-        const margem = distanciaMinimaBordaTela({ x, y }, segmentos);
-        const deslocamento = distanciaTela({ x, y }, telaCentro);
-        if (margem > maiorMargem) {
-          maiorMargem = margem;
-          melhorInterior = candidato;
-        }
-        if (margem >= margemMinima && deslocamento < melhorDistancia) {
-          melhorSeguro = candidato;
-          melhorDistancia = deslocamento;
-        }
-      }
-    }
-    return melhorSeguro || melhorInterior;
-  }
+      if (!centroide) return melhor;
+      const bounds = boundsGeometria(geometria);
+      if (!bounds) return melhor;
 
-  function escolherPontoAlerta(territorio, pontosEstacoes, pontosAlertasAlocados) {
-    const geometria = territorio?.geometry;
-    const centroide = centroInternoSubprefeitura(territorio);
-    if (!centroide || !mapaCarregado) return centroide;
-
-    const segmentos = obterSegmentosBordaTela(geometria);
-    if (!segmentos.length) return centroide;
-
-    // A margem é maior que a metade do ícone, mantendo um espaço visível
-    // entre o triângulo/círculo e o contorno da subprefeitura.
-    const MARGEM_BORDA_PX = 20;
-    const DISTANCIA_ESTACAO_PX = 42;
-    const DISTANCIA_ALERTA_PX = 38;
-    const centro = escolherCentroComMargem(territorio, centroide, segmentos, MARGEM_BORDA_PX);
-    const telaCentro = map.project(centro);
-    const estacoesTela = pontosEstacoes.map((p) => map.project(p));
-    const alertasTela = pontosAlertasAlocados.map((p) => map.project(p));
-
-    function avaliar(tela) {
-      const margemBorda = distanciaMinimaBordaTela(tela, segmentos);
-      const distanciaEstacao = estacoesTela.length
-        ? Math.min(...estacoesTela.map((p) => distanciaTela(tela, p))) : Infinity;
-      const distanciaAlerta = alertasTela.length
-        ? Math.min(...alertasTela.map((p) => distanciaTela(tela, p))) : Infinity;
-      return {
-        livre: margemBorda >= MARGEM_BORDA_PX &&
-          distanciaEstacao >= DISTANCIA_ESTACAO_PX &&
-          distanciaAlerta >= DISTANCIA_ALERTA_PX,
-        margemBorda,
-        distanciaEstacao,
-        distanciaAlerta,
-      };
-    }
-
-    // Se o centro já estiver protegido das bordas e dos outros símbolos,
-    // não desloca: o marcador permanece no centro da subprefeitura.
-    if (avaliar(telaCentro).livre) return centro;
-
-    // Havendo colisão, tenta apenas deslocamentos para a direita. Para cada
-    // deslocamento horizontal testa primeiro o alinhamento e depois pequenos
-    // ajustes verticais. O primeiro ponto livre é o menor deslocamento possível.
-    const ajustesVerticais = [0, -4, 4, -8, 8, -12, 12, -16, 16, -20, 20, -24, 24, -28, 28, -32, 32, -40, 40, -48, 48];
-    for (let dx = 4; dx <= 180; dx += 4) {
-      for (const dy of ajustesVerticais) {
-        const ll = map.unproject([telaCentro.x + dx, telaCentro.y + dy]);
-        const candidato = [ll.lng, ll.lat];
-        if (!pontoDentroGeometria(candidato, geometria)) continue;
-        if (avaliar(map.project(candidato)).livre) return candidato;
-      }
-    }
-
-    // Polígonos estreitos/irregulares: busca somente à direita do centro,
-    // mantendo a margem interna e escolhendo a menor distância combinada.
-    const bounds = limitesSegmentosTela(segmentos);
-    if (!bounds) return centro;
-    const inicioX = Math.max(bounds.minX + 2, telaCentro.x + 4);
-    if (bounds.maxX <= inicioX) return centro;
-
-    let melhorLivre = null;
-    let menorCusto = Infinity;
-    let melhorCompromisso = centro;
-    let melhorPontuacao = -Infinity;
-    const colunas = 42, linhas = 44;
-    for (let ix = 0; ix < colunas; ix++) {
-      const x = inicioX + ((ix + 0.5) / colunas) * (bounds.maxX - inicioX);
-      for (let iy = 0; iy < linhas; iy++) {
-        const y = bounds.minY + ((iy + 0.5) / linhas) * (bounds.maxY - bounds.minY);
-        const tela = { x, y };
-        const ll = map.unproject([x, y]);
-        const candidato = [ll.lng, ll.lat];
-        if (!pontoDentroGeometria(candidato, geometria)) continue;
-        const av = avaliar(tela);
-        const dx = x - telaCentro.x;
-        if (dx <= 0) continue;
-        const custo = dx + Math.abs(y - telaCentro.y) * 0.45;
-        if (av.livre && custo < menorCusto) {
-          melhorLivre = candidato;
-          menorCusto = custo;
-        }
-        // Fallback para polígonos que não comportam toda a separação ideal:
-        // prioriza interior (margem), depois distância dos símbolos existentes.
-        const pontuacao = Math.min(av.margemBorda - MARGEM_BORDA_PX,
-          av.distanciaEstacao - DISTANCIA_ESTACAO_PX,
-          av.distanciaAlerta - DISTANCIA_ALERTA_PX) - custo * 0.015;
-        if (pontuacao > melhorPontuacao) {
-          melhorPontuacao = pontuacao;
-          melhorCompromisso = candidato;
-        }
-      }
-    }
-    return melhorLivre || melhorCompromisso;
-  }
-
-  function construirAlertasSubprefeituras(fcTerritorios, dadosDC) {
-    if (!ehFeatureCollection(fcTerritorios)) return geojsonVazio;
-
-    // O aplicativo oficial publica 17 registros. order corresponde ao NUM do shapefile.
-    const regioes = Array.isArray(dadosDC?.regioes) ? dadosDC.regioes : [];
-    const porNumero = new Map(regioes.map((regiao) => [Number(regiao.NUM), regiao]));
-    const consultaValida = Boolean(
-      dadosDC?.consultado && dadosDC?.estrutura_ok && regioes.length === 17 && porNumero.size === 17
-    );
-
-    const pontosEstacoes = (estacoesFC?.features || [])
-      .map((feature) => feature.geometry?.coordinates)
-      .filter((coordenada) => Array.isArray(coordenada) &&
-        Number.isFinite(Number(coordenada[0])) && Number.isFinite(Number(coordenada[1])))
-      .map((coordenada) => [Number(coordenada[0]), Number(coordenada[1])]);
-    const pontosAlertasAlocados = [];
-    const territoriosOrdenados = [...fcTerritorios.features].sort((a, b) =>
-      Number(a.properties?.NUM ?? 0) - Number(b.properties?.NUM ?? 0)
-    );
-
-    const features = territoriosOrdenados.map((territorio) => {
-      const props = territorio.properties || {};
-      const coordenada = escolherPontoAlerta(territorio, pontosEstacoes, pontosAlertasAlocados);
-      if (!Array.isArray(coordenada) || coordenada.length < 2 ||
-          !Number.isFinite(Number(coordenada[0])) || !Number.isFinite(Number(coordenada[1]))) return null;
-      pontosAlertasAlocados.push([Number(coordenada[0]), Number(coordenada[1])]);
-
-      const numero = Number(props.NUM);
-      const id = Number.isFinite(numero) ? numero : 0;
-      const regiao = porNumero.get(id);
-      const alerta = regiao?.alerta && typeof regiao.alerta === "object" ? regiao.alerta : null;
-      let estado = "indefinido";
-      if (consultaValida && regiao) {
-        estado = ESTADO_POR_CRITICALITY[regiao.criticality] || "indefinido";
-        if (!alerta && regiao.criticality === "noRisk") estado = "sem_aviso";
-      }
-      const estilo = CORES_DEFESA_CIVIL[estado] || CORES_DEFESA_CIVIL.indefinido;
-      const icon = `dc-subpref-${id}-${estado}`;
-
-      return {
-        type: "Feature",
-        geometry: { type: "Point", coordinates: [Number(coordenada[0]), Number(coordenada[1])] },
-        properties: {
-          NUM: id,
-          NOME: String(props.NOME || regiao?.NOME_POACLIMA || "Subprefeitura"),
-          NOME_POACLIMA: String(regiao?.NOME_POACLIMA || ""),
-          estado,
-          rotulo_estado: regiao?.rotulo || estilo.rotulo,
-          icone: icon,
-          cor: estilo.cor,
-          texto_cor: estilo.texto,
-          formato: estilo.formato,
-          alerta_json: JSON.stringify(alerta),
-          consultado: consultaValida,
-          estado_publicacao: dadosDC?.estado_publicacao || "nao_validado",
-          verificado_em: dadosDC?.verificado_em || "",
-          erro_ultima_tentativa: dadosDC?.erro_ultima_tentativa || dadosDC?.erro || "",
-          fonte: dadosDC?.fonte || "POA Clima / Defesa Civil de Porto Alegre",
-          url_fonte: dadosDC?.url || "https://prefeitura.poa.br/poaclima/",
-        },
-      };
-    }).filter(Boolean);
-    return { type: "FeatureCollection", features };
-  }
-
-  let reposicionamentoAlertasPendente = false;
-  function agendarReposicionamentoAlertas() {
-    if (!mapaCarregado || !dadosEstacoesCarregados || reposicionamentoAlertasPendente) return;
-    reposicionamentoAlertasPendente = true;
-    requestAnimationFrame(() => {
-      reposicionamentoAlertasPendente = false;
-      if (!mapaCarregado || !dadosEstacoesCarregados) return;
-      alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
-      registrarIconesDefesaCivil(alertasSubprefeiturasFC);
-      const fonte = map.getSource("defesa-civil-subprefeituras");
-      if (fonte) fonte.setData(alertasSubprefeiturasFC);
-    });
-  }
-
-  map.on("moveend", agendarReposicionamentoAlertas);
-  map.on("zoomend", agendarReposicionamentoAlertas);
-  map.on("resize", agendarReposicionamentoAlertas);
-
-  function controleLegendaDefesaCivil() {
-    return {
-      onAdd() {
-        const caixa = document.createElement("div");
-        caixa.setAttribute("aria-label", "Legenda dos avisos da Defesa Civil");
-        caixa.style.cssText = "margin:0 0 12px 12px;padding:10px 12px;max-width:210px;border-radius:8px;background:rgba(15,30,45,.88);color:#fff;font:12px/1.35 Arial,sans-serif;box-shadow:0 1px 5px rgba(0,0,0,.35)";
-        const titulo = document.createElement("strong");
-        titulo.textContent = "Nível de alertas da Defesa Civil";
-        titulo.style.display = "block";
-        titulo.style.marginBottom = "6px";
-        caixa.append(titulo);
-        // Mesmos símbolos dos marcadores no mapa: círculo para "sem risco" e triângulo para os avisos,
-        // para não confundir com os círculos das estações.
-        const itens = [
-          ["#22c55e", "Normal · sem risco", "circulo"],
-          ["#facc15", "Amarelo · aviso de atenção", "triangulo"],
-          ["#f97316", "Laranja · risco alto", "triangulo"],
-          ["#e11d48", "Vermelho · risco muito alto", "triangulo"],
-          ["#a855f7", "Roxo · risco extremo", "triangulo"],
-          ["#64748b", "Cinza · consulta não validada", "triangulo"],
-        ];
-        const SVG = "http://www.w3.org/2000/svg";
-        itens.forEach(([cor, rotulo, formato]) => {
-          const linha = document.createElement("div");
-          linha.style.cssText = "display:flex;align-items:center;gap:7px;margin-top:3px";
-          const amostra = document.createElementNS(SVG, "svg");
-          amostra.setAttribute("viewBox", "0 0 14 14");
-          amostra.setAttribute("width", "14");
-          amostra.setAttribute("height", "14");
-          amostra.setAttribute("aria-hidden", "true");
-          amostra.style.flex = "0 0 14px";
-          const forma = document.createElementNS(SVG, formato === "circulo" ? "circle" : "polygon");
-          if (formato === "circulo") {
-            forma.setAttribute("cx", "7"); forma.setAttribute("cy", "7"); forma.setAttribute("r", "5.6");
-          } else {
-            forma.setAttribute("points", "7,1.4 12.9,12.4 1.1,12.4");
+      const n = 25;
+      for (let ix = 0; ix < n; ix++) {
+        const lon = bounds.minLon + ((ix + 0.5) / n) * (bounds.maxLon - bounds.minLon);
+        for (let iy = 0; iy < n; iy++) {
+          const lat = bounds.minLat + ((iy + 0.5) / n) * (bounds.maxLat - bounds.minLat);
+          const candidato = [lon, lat];
+          if (!pontoDentroGeometria(candidato, geometria)) continue;
+          const distancia = distanciaMetros(candidato, centroide);
+          if (distancia < melhorDistancia) {
+            melhor = candidato;
+            melhorDistancia = distancia;
           }
-          forma.setAttribute("fill", cor);
-          forma.setAttribute("stroke", "#ffffff");
-          forma.setAttribute("stroke-width", "1.2");
-          forma.setAttribute("stroke-linejoin", "round");
-          amostra.append(forma);
-          const texto = document.createElement("span");
-          texto.textContent = rotulo;
-          linha.append(amostra, texto);
-          caixa.append(linha);
-        });
-        return caixa;
-      },
-      onRemove() {},
-    };
-  }
-
-  function registrarIconesDefesaCivil(fc) {
-    if (!ehFeatureCollection(fc)) return;
-    for (const feature of fc.features) {
-      const p = feature.properties || {};
-      const id = p.icone;
-      if (!id || map.hasImage(id)) continue;
-      const canvas = document.createElement("canvas");
-      canvas.width = 72;
-      canvas.height = 80;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) continue;
-      ctx.save();
-      ctx.lineJoin = "round";
-      if (p.formato === "circulo") {
-        ctx.beginPath();
-        ctx.arc(36, 37, 25, 0, Math.PI * 2);
-        ctx.fillStyle = p.cor || CORES_DEFESA_CIVIL.sem_aviso.cor;
-        ctx.fill();
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = "#ffffff";
-        ctx.stroke();
-      } else {
-        ctx.beginPath();
-        ctx.moveTo(36, 5);
-        ctx.lineTo(69, 69);
-        ctx.lineTo(3, 69);
-        ctx.closePath();
-        ctx.fillStyle = p.cor || CORES_DEFESA_CIVIL.indefinido.cor;
-        ctx.fill();
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = "#ffffff";
-        ctx.stroke();
-      }
-      ctx.fillStyle = p.texto_cor || "#ffffff";
-      ctx.font = "700 25px Arial, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(String(p.NUM ?? ""), 36, p.formato === "circulo" ? 38 : 49);
-      ctx.restore();
-      map.addImage(id, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: 2 });
-    }
-  }
-
-  function formatarVigenciaDC(valor) {
-    if (!valor) return "não informada";
-    const data = new Date(valor);
-    if (Number.isNaN(data.getTime())) return String(valor);
-    return new Intl.DateTimeFormat("pt-BR", {
-      timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit",
-      year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-    }).format(data);
-  }
-
-  function popupDefesaCivil(feature) {
-    const p = feature.properties || {};
-    const caixa = document.createElement("div");
-    caixa.className = "popup-conteudo-legivel";
-    caixa.style.cssText = "color:#111827 !important;background:#fff;font:14px/1.5 Arial,sans-serif;min-width:220px;max-width:300px";
-
-    const titulo = document.createElement("strong");
-    titulo.style.cssText = "display:block;color:#111827 !important;font-size:15px;margin-bottom:7px";
-    titulo.textContent = `${p.NUM ? `${p.NUM}. ` : ""}${p.NOME || "Subprefeitura"}`;
-    caixa.append(titulo);
-
-    let alerta = null;
-    try { alerta = JSON.parse(p.alerta_json || "null"); } catch (_) { alerta = null; }
-
-    if (p.estado === "indefinido") {
-      const texto = document.createElement("p");
-      texto.style.color = "#111827";
-      texto.textContent = "Não foi possível validar os alertas regionais neste ciclo. A ausência de cor não deve ser interpretada como ausência de risco.";
-      caixa.append(texto);
-      if (alerta) {
-        const detalhe = document.createElement("p");
-        detalhe.style.color = "#111827";
-        detalhe.textContent = `Última leitura conhecida: ${p.rotulo_estado || "alerta regional"}. Vigência até ${formatarVigenciaDC(alerta.fim)}.`;
-        caixa.append(detalhe);
-      }
-      if (p.erro_ultima_tentativa) {
-        const erro = document.createElement("small");
-        erro.style.color = "#374151";
-        erro.textContent = `Falha na última consulta: ${p.erro_ultima_tentativa}`;
-        caixa.append(erro);
-      }
-    } else if (p.estado === "sem_aviso" || !alerta) {
-      const texto = document.createElement("p");
-      texto.style.color = "#111827";
-      texto.textContent = "Sem alerta ativo ou futuro publicado para esta subprefeitura no POA Clima.";
-      caixa.append(texto);
-    } else {
-      const nivel = document.createElement("p");
-      nivel.style.cssText = "color:#111827;font-weight:700;margin:5px 0";
-      nivel.textContent = p.rotulo_estado || "Alerta da Defesa Civil";
-      caixa.append(nivel);
-
-      if (Array.isArray(alerta.tipos) && alerta.tipos.length) {
-        const tipos = document.createElement("p");
-        tipos.style.color = "#111827";
-        tipos.textContent = `Tipo(s): ${alerta.tipos.join(", ")}`;
-        caixa.append(tipos);
-      }
-      const vigencia = document.createElement("p");
-      vigencia.style.color = "#111827";
-      vigencia.textContent = `Vigência: ${formatarVigenciaDC(alerta.inicio)} → ${formatarVigenciaDC(alerta.fim)}`;
-      caixa.append(vigencia);
-
-      if (alerta.ativo_agora === true) {
-        const ativo = document.createElement("p");
-        ativo.style.cssText = "color:#111827;font-weight:700";
-        ativo.textContent = "Alerta vigente neste momento.";
-        caixa.append(ativo);
-      } else if (alerta.futuro === true) {
-        const futuro = document.createElement("p");
-        futuro.style.cssText = "color:#111827;font-weight:700";
-        futuro.textContent = "Alerta programado para iniciar na vigência informada.";
-        caixa.append(futuro);
-      }
-
-      if (alerta.descricao) {
-        const descricao = document.createElement("p");
-        descricao.style.cssText = "color:#111827;white-space:normal";
-        descricao.textContent = alerta.descricao;
-        caixa.append(descricao);
-      }
-      if (alerta.fuso_assumido) {
-        const notaFuso = document.createElement("small");
-        notaFuso.style.color = "#374151";
-        notaFuso.textContent = "A fonte não informou fuso horário; foi adotado America/Sao_Paulo.";
-        caixa.append(notaFuso);
-      }
-    }
-
-    const fonte = document.createElement("p");
-    fonte.style.cssText = "margin:9px 0 0;color:#111827";
-    const linkFonte = document.createElement("a");
-    linkFonte.href = p.url_fonte || "https://prefeitura.poa.br/poaclima/";
-    linkFonte.target = "_blank";
-    linkFonte.rel = "noopener noreferrer";
-    linkFonte.textContent = "Abrir POA Clima / Defesa Civil";
-    linkFonte.style.cssText = "color:#006d77 !important;text-decoration:underline";
-    fonte.append(linkFonte);
-    caixa.append(fonte);
-    return caixa;
-  }
-
-  function calcularBoundsGeoJSON(fc) {
-    if (!ehFeatureCollection(fc) || !fc.features.length) return null;
-
-    // O arquivo atual já traz bbox no formato GeoJSON:
-    // [longitude mínima, latitude mínima, longitude máxima, latitude máxima].
-    if (Array.isArray(fc.bbox) && fc.bbox.length >= 4) {
-      const b = fc.bbox.slice(0, 4).map(Number);
-      if (b.every(Number.isFinite) && b[0] < b[2] && b[1] < b[3]) {
-        return [[b[0], b[1]], [b[2], b[3]]];
-      }
-    }
-
-    // Fallback para GeoJSON sem bbox na raiz.
-    let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
-    function percorrerCoordenadas(valor) {
-      if (!Array.isArray(valor)) return;
-      if (valor.length >= 2 && typeof valor[0] === "number" && typeof valor[1] === "number") {
-        const lon = valor[0], lat = valor[1];
-        if (Number.isFinite(lon) && Number.isFinite(lat)) {
-          minLon = Math.min(minLon, lon);
-          minLat = Math.min(minLat, lat);
-          maxLon = Math.max(maxLon, lon);
-          maxLat = Math.max(maxLat, lat);
         }
+      }
+      return melhor;
+    }
+
+    function distanciaTela(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function distanciaPontoSegmentoTela(p, a, b) {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const comprimento2 = dx * dx + dy * dy;
+      if (comprimento2 <= 1e-9) return distanciaTela(p, a);
+      const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / comprimento2));
+      return distanciaTela(p, { x: a.x + t * dx, y: a.y + t * dy });
+    }
+
+    // Projeta todos os limites do polígono para pixels. Inclui os anéis internos
+    // (vazios) para que nenhum alerta seja colocado junto a uma margem ou lago.
+    function obterSegmentosBordaTela(geometria) {
+      const poligonos = geometria?.type === "Polygon"
+        ? [geometria.coordinates]
+        : geometria?.type === "MultiPolygon" ? geometria.coordinates : [];
+      const segmentos = [];
+      for (const poligono of poligonos) {
+        for (const anel of (poligono || [])) {
+          for (let i = 0; i < anel.length - 1; i++) {
+            const a = anel[i], b = anel[i + 1];
+            if (!Array.isArray(a) || !Array.isArray(b)) continue;
+            const pa = map.project([Number(a[0]), Number(a[1])]);
+            const pb = map.project([Number(b[0]), Number(b[1])]);
+            if (![pa.x, pa.y, pb.x, pb.y].every(Number.isFinite)) continue;
+            segmentos.push({ a: pa, b: pb });
+          }
+        }
+      }
+      return segmentos;
+    }
+
+    function distanciaMinimaBordaTela(ponto, segmentos) {
+      let menor = Infinity;
+      for (const segmento of segmentos) {
+        menor = Math.min(menor, distanciaPontoSegmentoTela(ponto, segmento.a, segmento.b));
+        if (menor <= 0.5) return 0;
+      }
+      return menor;
+    }
+
+    function limitesSegmentosTela(segmentos) {
+      if (!segmentos.length) return null;
+      const xs = [], ys = [];
+      for (const s of segmentos) {
+        xs.push(s.a.x, s.b.x);
+        ys.push(s.a.y, s.b.y);
+      }
+      return {
+        minX: Math.min(...xs), maxX: Math.max(...xs),
+        minY: Math.min(...ys), maxY: Math.max(...ys),
+      };
+    }
+
+    function escolherCentroComMargem(territorio, centro, segmentos, margemMinima) {
+      const geometria = territorio?.geometry;
+      const telaCentro = map.project(centro);
+      const margemCentro = distanciaMinimaBordaTela(telaCentro, segmentos);
+      if (pontoDentroGeometria(centro, geometria) && margemCentro >= margemMinima) return centro;
+
+      // Primeiro tenta pequenas correções em torno do centroide. A primeira
+      // coroa com espaço interno suficiente mantém o marcador visualmente central.
+      for (let raio = 4; raio <= 100; raio += 4) {
+        let melhor = null;
+        let melhorMargem = -Infinity;
+        for (let angulo = 0; angulo < 360; angulo += 15) {
+          const rad = angulo * Math.PI / 180;
+          const tela = {
+            x: telaCentro.x + raio * Math.cos(rad),
+            y: telaCentro.y + raio * Math.sin(rad),
+          };
+          const ll = map.unproject([tela.x, tela.y]);
+          const candidato = [ll.lng, ll.lat];
+          if (!pontoDentroGeometria(candidato, geometria)) continue;
+          const margem = distanciaMinimaBordaTela(tela, segmentos);
+          if (margem >= margemMinima && margem > melhorMargem) {
+            melhor = candidato;
+            melhorMargem = margem;
+          }
+        }
+        if (melhor) return melhor;
+      }
+
+      // Se o centro estiver numa área muito estreita, procura no território todo
+      // um ponto que respeite a margem e seja o mais próximo possível do centro.
+      const bounds = limitesSegmentosTela(segmentos);
+      if (!bounds) return centro;
+      let melhorSeguro = null;
+      let melhorDistancia = Infinity;
+      let melhorInterior = centro;
+      let maiorMargem = margemCentro;
+      const colunas = 30, linhas = 30;
+      for (let ix = 0; ix < colunas; ix++) {
+        const x = bounds.minX + ((ix + 0.5) / colunas) * (bounds.maxX - bounds.minX);
+        for (let iy = 0; iy < linhas; iy++) {
+          const y = bounds.minY + ((iy + 0.5) / linhas) * (bounds.maxY - bounds.minY);
+          const ll = map.unproject([x, y]);
+          const candidato = [ll.lng, ll.lat];
+          if (!pontoDentroGeometria(candidato, geometria)) continue;
+          const margem = distanciaMinimaBordaTela({ x, y }, segmentos);
+          const deslocamento = distanciaTela({ x, y }, telaCentro);
+          if (margem > maiorMargem) {
+            maiorMargem = margem;
+            melhorInterior = candidato;
+          }
+          if (margem >= margemMinima && deslocamento < melhorDistancia) {
+            melhorSeguro = candidato;
+            melhorDistancia = deslocamento;
+          }
+        }
+      }
+      return melhorSeguro || melhorInterior;
+    }
+
+    function escolherPontoAlerta(territorio, pontosEstacoes, pontosAlertasAlocados) {
+      const geometria = territorio?.geometry;
+      const centroide = centroInternoSubprefeitura(territorio);
+      if (!centroide || !mapaCarregado) return centroide;
+
+      const segmentos = obterSegmentosBordaTela(geometria);
+      if (!segmentos.length) return centroide;
+
+      // A margem é maior que a metade do ícone, mantendo um espaço visível
+      // entre o triângulo/círculo e o contorno da subprefeitura.
+      const MARGEM_BORDA_PX = 20;
+      const DISTANCIA_ESTACAO_PX = 42;
+      const DISTANCIA_ALERTA_PX = 38;
+      const centro = escolherCentroComMargem(territorio, centroide, segmentos, MARGEM_BORDA_PX);
+      const telaCentro = map.project(centro);
+      const estacoesTela = pontosEstacoes.map((p) => map.project(p));
+      const alertasTela = pontosAlertasAlocados.map((p) => map.project(p));
+
+      function avaliar(tela) {
+        const margemBorda = distanciaMinimaBordaTela(tela, segmentos);
+        const distanciaEstacao = estacoesTela.length
+          ? Math.min(...estacoesTela.map((p) => distanciaTela(tela, p))) : Infinity;
+        const distanciaAlerta = alertasTela.length
+          ? Math.min(...alertasTela.map((p) => distanciaTela(tela, p))) : Infinity;
+        return {
+          livre: margemBorda >= MARGEM_BORDA_PX &&
+            distanciaEstacao >= DISTANCIA_ESTACAO_PX &&
+            distanciaAlerta >= DISTANCIA_ALERTA_PX,
+          margemBorda,
+          distanciaEstacao,
+          distanciaAlerta,
+        };
+      }
+
+      // Se o centro já estiver protegido das bordas e dos outros símbolos,
+      // não desloca: o marcador permanece no centro da subprefeitura.
+      if (avaliar(telaCentro).livre) return centro;
+
+      // Havendo colisão, tenta apenas deslocamentos para a direita. Para cada
+      // deslocamento horizontal testa primeiro o alinhamento e depois pequenos
+      // ajustes verticais. O primeiro ponto livre é o menor deslocamento possível.
+      const ajustesVerticais = [0, -4, 4, -8, 8, -12, 12, -16, 16, -20, 20, -24, 24, -28, 28, -32, 32, -40, 40, -48, 48];
+      for (let dx = 4; dx <= 180; dx += 4) {
+        for (const dy of ajustesVerticais) {
+          const ll = map.unproject([telaCentro.x + dx, telaCentro.y + dy]);
+          const candidato = [ll.lng, ll.lat];
+          if (!pontoDentroGeometria(candidato, geometria)) continue;
+          if (avaliar(map.project(candidato)).livre) return candidato;
+        }
+      }
+
+      // Polígonos estreitos/irregulares: busca somente à direita do centro,
+      // mantendo a margem interna e escolhendo a menor distância combinada.
+      const bounds = limitesSegmentosTela(segmentos);
+      if (!bounds) return centro;
+      const inicioX = Math.max(bounds.minX + 2, telaCentro.x + 4);
+      if (bounds.maxX <= inicioX) return centro;
+
+      let melhorLivre = null;
+      let menorCusto = Infinity;
+      let melhorCompromisso = centro;
+      let melhorPontuacao = -Infinity;
+      const colunas = 42, linhas = 44;
+      for (let ix = 0; ix < colunas; ix++) {
+        const x = inicioX + ((ix + 0.5) / colunas) * (bounds.maxX - inicioX);
+        for (let iy = 0; iy < linhas; iy++) {
+          const y = bounds.minY + ((iy + 0.5) / linhas) * (bounds.maxY - bounds.minY);
+          const tela = { x, y };
+          const ll = map.unproject([x, y]);
+          const candidato = [ll.lng, ll.lat];
+          if (!pontoDentroGeometria(candidato, geometria)) continue;
+          const av = avaliar(tela);
+          const dx = x - telaCentro.x;
+          if (dx <= 0) continue;
+          const custo = dx + Math.abs(y - telaCentro.y) * 0.45;
+          if (av.livre && custo < menorCusto) {
+            melhorLivre = candidato;
+            menorCusto = custo;
+          }
+          // Fallback para polígonos que não comportam toda a separação ideal:
+          // prioriza interior (margem), depois distância dos símbolos existentes.
+          const pontuacao = Math.min(av.margemBorda - MARGEM_BORDA_PX,
+            av.distanciaEstacao - DISTANCIA_ESTACAO_PX,
+            av.distanciaAlerta - DISTANCIA_ALERTA_PX) - custo * 0.015;
+          if (pontuacao > melhorPontuacao) {
+            melhorPontuacao = pontuacao;
+            melhorCompromisso = candidato;
+          }
+        }
+      }
+      return melhorLivre || melhorCompromisso;
+    }
+
+    function construirAlertasSubprefeituras(fcTerritorios, dadosDC) {
+      if (!ehFeatureCollection(fcTerritorios)) return geojsonVazio;
+
+      // O aplicativo oficial publica 17 registros. order corresponde ao NUM do shapefile.
+      const regioes = Array.isArray(dadosDC?.regioes) ? dadosDC.regioes : [];
+      const porNumero = new Map(regioes.map((regiao) => [Number(regiao.NUM), regiao]));
+      const consultaValida = Boolean(
+        dadosDC?.consultado && dadosDC?.estrutura_ok && regioes.length === 17 && porNumero.size === 17
+      );
+
+      const pontosEstacoes = (estacoesFC?.features || [])
+        .map((feature) => feature.geometry?.coordinates)
+        .filter((coordenada) => Array.isArray(coordenada) &&
+          Number.isFinite(Number(coordenada[0])) && Number.isFinite(Number(coordenada[1])))
+        .map((coordenada) => [Number(coordenada[0]), Number(coordenada[1])]);
+      const pontosAlertasAlocados = [];
+      const territoriosOrdenados = [...fcTerritorios.features].sort((a, b) =>
+        Number(a.properties?.NUM ?? 0) - Number(b.properties?.NUM ?? 0)
+      );
+
+      const features = territoriosOrdenados.map((territorio) => {
+        const props = territorio.properties || {};
+        const coordenada = escolherPontoAlerta(territorio, pontosEstacoes, pontosAlertasAlocados);
+        if (!Array.isArray(coordenada) || coordenada.length < 2 ||
+            !Number.isFinite(Number(coordenada[0])) || !Number.isFinite(Number(coordenada[1]))) return null;
+        pontosAlertasAlocados.push([Number(coordenada[0]), Number(coordenada[1])]);
+
+        const numero = Number(props.NUM);
+        const id = Number.isFinite(numero) ? numero : 0;
+        const regiao = porNumero.get(id);
+        const alerta = regiao?.alerta && typeof regiao.alerta === "object" ? regiao.alerta : null;
+        let estado = "indefinido";
+        if (consultaValida && regiao) {
+          estado = ESTADO_POR_CRITICALITY[regiao.criticality] || "indefinido";
+          if (!alerta && regiao.criticality === "noRisk") estado = "sem_aviso";
+        }
+        const estilo = CORES_DEFESA_CIVIL[estado] || CORES_DEFESA_CIVIL.indefinido;
+        const icon = `dc-subpref-${id}-${estado}`;
+
+        return {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [Number(coordenada[0]), Number(coordenada[1])] },
+          properties: {
+            NUM: id,
+            NOME: String(props.NOME || regiao?.NOME_POACLIMA || "Subprefeitura"),
+            NOME_POACLIMA: String(regiao?.NOME_POACLIMA || ""),
+            estado,
+            rotulo_estado: regiao?.rotulo || estilo.rotulo,
+            icone: icon,
+            cor: estilo.cor,
+            texto_cor: estilo.texto,
+            formato: estilo.formato,
+            alerta_json: JSON.stringify(alerta),
+            consultado: consultaValida,
+            estado_publicacao: dadosDC?.estado_publicacao || "nao_validado",
+            verificado_em: dadosDC?.verificado_em || "",
+            erro_ultima_tentativa: dadosDC?.erro_ultima_tentativa || dadosDC?.erro || "",
+            fonte: dadosDC?.fonte || "POA Clima / Defesa Civil de Porto Alegre",
+            url_fonte: dadosDC?.url || "https://prefeitura.poa.br/poaclima/",
+          },
+        };
+      }).filter(Boolean);
+      return { type: "FeatureCollection", features };
+    }
+
+    let reposicionamentoAlertasPendente = false;
+    function agendarReposicionamentoAlertas() {
+      if (!mapaCarregado || !dadosEstacoesCarregados || reposicionamentoAlertasPendente) return;
+      reposicionamentoAlertasPendente = true;
+      requestAnimationFrame(() => {
+        reposicionamentoAlertasPendente = false;
+        if (!mapaCarregado || !dadosEstacoesCarregados) return;
+        alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
+        registrarIconesDefesaCivil(alertasSubprefeiturasFC);
+        const fonte = map.getSource("defesa-civil-subprefeituras");
+        if (fonte) fonte.setData(alertasSubprefeiturasFC);
+      });
+    }
+
+    map.on("moveend", agendarReposicionamentoAlertas);
+    map.on("zoomend", agendarReposicionamentoAlertas);
+    map.on("resize", agendarReposicionamentoAlertas);
+
+    function controleLegendaDefesaCivil() {
+      return {
+        onAdd() {
+          const caixa = document.createElement("div");
+          caixa.setAttribute("aria-label", "Legenda dos avisos da Defesa Civil");
+          caixa.style.cssText = "margin:0 0 12px 12px;padding:10px 12px;max-width:210px;border-radius:8px;background:rgba(15,30,45,.88);color:#fff;font:12px/1.35 Arial,sans-serif;box-shadow:0 1px 5px rgba(0,0,0,.35)";
+          const titulo = document.createElement("strong");
+          titulo.textContent = "Nível de alertas da Defesa Civil";
+          titulo.style.display = "block";
+          titulo.style.marginBottom = "6px";
+          caixa.append(titulo);
+          // Mesmos símbolos dos marcadores no mapa: círculo para "sem risco" e triângulo para os avisos,
+          // para não confundir com os círculos das estações.
+          const itens = [
+            ["#22c55e", "Normal · sem risco", "circulo"],
+            ["#facc15", "Amarelo · aviso de atenção", "triangulo"],
+            ["#f97316", "Laranja · risco alto", "triangulo"],
+            ["#e11d48", "Vermelho · risco muito alto", "triangulo"],
+            ["#a855f7", "Roxo · risco extremo", "triangulo"],
+            ["#64748b", "Cinza · consulta não validada", "triangulo"],
+          ];
+          const SVG = "http://www.w3.org/2000/svg";
+          itens.forEach(([cor, rotulo, formato]) => {
+            const linha = document.createElement("div");
+            linha.style.cssText = "display:flex;align-items:center;gap:7px;margin-top:3px";
+            const amostra = document.createElementNS(SVG, "svg");
+            amostra.setAttribute("viewBox", "0 0 14 14");
+            amostra.setAttribute("width", "14");
+            amostra.setAttribute("height", "14");
+            amostra.setAttribute("aria-hidden", "true");
+            amostra.style.flex = "0 0 14px";
+            const forma = document.createElementNS(SVG, formato === "circulo" ? "circle" : "polygon");
+            if (formato === "circulo") {
+              forma.setAttribute("cx", "7"); forma.setAttribute("cy", "7"); forma.setAttribute("r", "5.6");
+            } else {
+              forma.setAttribute("points", "7,1.4 12.9,12.4 1.1,12.4");
+            }
+            forma.setAttribute("fill", cor);
+            forma.setAttribute("stroke", "#ffffff");
+            forma.setAttribute("stroke-width", "1.2");
+            forma.setAttribute("stroke-linejoin", "round");
+            amostra.append(forma);
+            const texto = document.createElement("span");
+            texto.textContent = rotulo;
+            linha.append(amostra, texto);
+            caixa.append(linha);
+          });
+          return caixa;
+        },
+        onRemove() {},
+      };
+    }
+
+    function registrarIconesDefesaCivil(fc) {
+      if (!ehFeatureCollection(fc)) return;
+      for (const feature of fc.features) {
+        const p = feature.properties || {};
+        const id = p.icone;
+        if (!id || map.hasImage(id)) continue;
+        const canvas = document.createElement("canvas");
+        canvas.width = 72;
+        canvas.height = 80;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) continue;
+        ctx.save();
+        ctx.lineJoin = "round";
+        if (p.formato === "circulo") {
+          ctx.beginPath();
+          ctx.arc(36, 37, 25, 0, Math.PI * 2);
+          ctx.fillStyle = p.cor || CORES_DEFESA_CIVIL.sem_aviso.cor;
+          ctx.fill();
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = "#ffffff";
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(36, 5);
+          ctx.lineTo(69, 69);
+          ctx.lineTo(3, 69);
+          ctx.closePath();
+          ctx.fillStyle = p.cor || CORES_DEFESA_CIVIL.indefinido.cor;
+          ctx.fill();
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = "#ffffff";
+          ctx.stroke();
+        }
+        ctx.fillStyle = p.texto_cor || "#ffffff";
+        ctx.font = "700 25px Arial, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(p.NUM ?? ""), 36, p.formato === "circulo" ? 38 : 49);
+        ctx.restore();
+        map.addImage(id, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: 2 });
+      }
+    }
+
+    function formatarVigenciaDC(valor) {
+      if (!valor) return "não informada";
+      const data = new Date(valor);
+      if (Number.isNaN(data.getTime())) return String(valor);
+      return new Intl.DateTimeFormat("pt-BR", {
+        timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit",
+        year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      }).format(data);
+    }
+
+    function popupDefesaCivil(feature) {
+      const p = feature.properties || {};
+      const caixa = document.createElement("div");
+      caixa.className = "popup-conteudo-legivel";
+      caixa.style.cssText = "color:#111827 !important;background:#fff;font:14px/1.5 Arial,sans-serif;min-width:220px;max-width:300px";
+
+      const titulo = document.createElement("strong");
+      titulo.style.cssText = "display:block;color:#111827 !important;font-size:15px;margin-bottom:7px";
+      titulo.textContent = `${p.NUM ? `${p.NUM}. ` : ""}${p.NOME || "Subprefeitura"}`;
+      caixa.append(titulo);
+
+      let alerta = null;
+      try { alerta = JSON.parse(p.alerta_json || "null"); } catch (_) { alerta = null; }
+
+      if (p.estado === "indefinido") {
+        const texto = document.createElement("p");
+        texto.style.color = "#111827";
+        texto.textContent = "Não foi possível validar os alertas regionais neste ciclo. A ausência de cor não deve ser interpretada como ausência de risco.";
+        caixa.append(texto);
+        if (alerta) {
+          const detalhe = document.createElement("p");
+          detalhe.style.color = "#111827";
+          detalhe.textContent = `Última leitura conhecida: ${p.rotulo_estado || "alerta regional"}. Vigência até ${formatarVigenciaDC(alerta.fim)}.`;
+          caixa.append(detalhe);
+        }
+        if (p.erro_ultima_tentativa) {
+          const erro = document.createElement("small");
+          erro.style.color = "#374151";
+          erro.textContent = `Falha na última consulta: ${p.erro_ultima_tentativa}`;
+          caixa.append(erro);
+        }
+      } else if (p.estado === "sem_aviso" || !alerta) {
+        const texto = document.createElement("p");
+        texto.style.color = "#111827";
+        texto.textContent = "Sem alerta ativo ou futuro publicado para esta subprefeitura no POA Clima.";
+        caixa.append(texto);
+      } else {
+        const nivel = document.createElement("p");
+        nivel.style.cssText = "color:#111827;font-weight:700;margin:5px 0";
+        nivel.textContent = p.rotulo_estado || "Alerta da Defesa Civil";
+        caixa.append(nivel);
+
+        if (Array.isArray(alerta.tipos) && alerta.tipos.length) {
+          const tipos = document.createElement("p");
+          tipos.style.color = "#111827";
+          tipos.textContent = `Tipo(s): ${alerta.tipos.join(", ")}`;
+          caixa.append(tipos);
+        }
+        const vigencia = document.createElement("p");
+        vigencia.style.color = "#111827";
+        vigencia.textContent = `Vigência: ${formatarVigenciaDC(alerta.inicio)} → ${formatarVigenciaDC(alerta.fim)}`;
+        caixa.append(vigencia);
+
+        if (alerta.ativo_agora === true) {
+          const ativo = document.createElement("p");
+          ativo.style.cssText = "color:#111827;font-weight:700";
+          ativo.textContent = "Alerta vigente neste momento.";
+          caixa.append(ativo);
+        } else if (alerta.futuro === true) {
+          const futuro = document.createElement("p");
+          futuro.style.cssText = "color:#111827;font-weight:700";
+          futuro.textContent = "Alerta programado para iniciar na vigência informada.";
+          caixa.append(futuro);
+        }
+
+        if (alerta.descricao) {
+          const descricao = document.createElement("p");
+          descricao.style.cssText = "color:#111827;white-space:normal";
+          descricao.textContent = alerta.descricao;
+          caixa.append(descricao);
+        }
+        if (alerta.fuso_assumido) {
+          const notaFuso = document.createElement("small");
+          notaFuso.style.color = "#374151";
+          notaFuso.textContent = "A fonte não informou fuso horário; foi adotado America/Sao_Paulo.";
+          caixa.append(notaFuso);
+        }
+      }
+
+      const fonte = document.createElement("p");
+      fonte.style.cssText = "margin:9px 0 0;color:#111827";
+      const linkFonte = document.createElement("a");
+      linkFonte.href = p.url_fonte || "https://prefeitura.poa.br/poaclima/";
+      linkFonte.target = "_blank";
+      linkFonte.rel = "noopener noreferrer";
+      linkFonte.textContent = "Abrir POA Clima / Defesa Civil";
+      linkFonte.style.cssText = "color:#006d77 !important;text-decoration:underline";
+      fonte.append(linkFonte);
+      caixa.append(fonte);
+      return caixa;
+    }
+
+    function calcularBoundsGeoJSON(fc) {
+      if (!ehFeatureCollection(fc) || !fc.features.length) return null;
+
+      // O arquivo atual já traz bbox no formato GeoJSON:
+      // [longitude mínima, latitude mínima, longitude máxima, latitude máxima].
+      if (Array.isArray(fc.bbox) && fc.bbox.length >= 4) {
+        const b = fc.bbox.slice(0, 4).map(Number);
+        if (b.every(Number.isFinite) && b[0] < b[2] && b[1] < b[3]) {
+          return [[b[0], b[1]], [b[2], b[3]]];
+        }
+      }
+
+      // Fallback para GeoJSON sem bbox na raiz.
+      let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
+      function percorrerCoordenadas(valor) {
+        if (!Array.isArray(valor)) return;
+        if (valor.length >= 2 && typeof valor[0] === "number" && typeof valor[1] === "number") {
+          const lon = valor[0], lat = valor[1];
+          if (Number.isFinite(lon) && Number.isFinite(lat)) {
+            minLon = Math.min(minLon, lon);
+            minLat = Math.min(minLat, lat);
+            maxLon = Math.max(maxLon, lon);
+            maxLat = Math.max(maxLat, lat);
+          }
+          return;
+        }
+        valor.forEach(percorrerCoordenadas);
+      }
+      function percorrerGeometria(geometria) {
+        if (!geometria) return;
+        if (geometria.type === "GeometryCollection") {
+          (geometria.geometries || []).forEach(percorrerGeometria);
+        } else {
+          percorrerCoordenadas(geometria.coordinates);
+        }
+      }
+      fc.features.forEach((feature) => percorrerGeometria(feature.geometry));
+      if (![minLon, minLat, maxLon, maxLat].every(Number.isFinite)) return null;
+      if (minLon >= maxLon || minLat >= maxLat) return null;
+      return [[minLon, minLat], [maxLon, maxLat]];
+    }
+
+    function ajustarEnquadramentoInicial() {
+      if (mapaEnquadrado || enquadramentoAgendado || !mapaCarregado || !dadosEstacoesCarregados) return;
+      const bounds = calcularBoundsGeoJSON(territoriosFC);
+      if (!bounds) {
+        console.error("Não foi possível calcular o enquadramento: GeoJSON sem extensão válida.");
         return;
       }
-      valor.forEach(percorrerCoordenadas);
+
+      enquadramentoAgendado = true;
+      // Espera o navegador concluir o layout do cartão do mapa. Isso evita que
+      // fitBounds seja calculado usando dimensões provisórias do contêiner.
+      requestAnimationFrame(() => {
+        enquadramentoAgendado = false;
+        if (mapaEnquadrado || !mapaCarregado || !dadosEstacoesCarregados) return;
+        const caixaMapa = map.getContainer().getBoundingClientRect();
+        if (caixaMapa.width < 100 || caixaMapa.height < 100) return;
+
+        map.resize();
+        map.fitBounds(bounds, {
+          padding: { top: 38, right: 38, bottom: 38, left: 38 },
+          maxZoom: 11,
+          duration: 0,
+        });
+        mapaEnquadrado = true;
+      });
     }
-    function percorrerGeometria(geometria) {
-      if (!geometria) return;
-      if (geometria.type === "GeometryCollection") {
-        (geometria.geometries || []).forEach(percorrerGeometria);
+
+    function atualizarVisibilidadeTerritorios() {
+      // Os polígonos das subprefeituras são parte permanente da leitura espacial.
+      ["territories-fill", "territories-line"].forEach((id) => {
+        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "visible");
+      });
+    }
+
+    function instalarCamadasUTCI() {
+      if (!mapaCarregado) return;
+
+      if (!map.getSource("territories")) {
+        map.addSource("territories", { type: "geojson", data: territoriosFC });
       } else {
-        percorrerCoordenadas(geometria.coordinates);
+        map.getSource("territories").setData(territoriosFC);
       }
-    }
-    fc.features.forEach((feature) => percorrerGeometria(feature.geometry));
-    if (![minLon, minLat, maxLon, maxLat].every(Number.isFinite)) return null;
-    if (minLon >= maxLon || minLat >= maxLat) return null;
-    return [[minLon, minLat], [maxLon, maxLat]];
-  }
-
-  function ajustarEnquadramentoInicial() {
-    if (mapaEnquadrado || enquadramentoAgendado || !mapaCarregado || !dadosEstacoesCarregados) return;
-    const bounds = calcularBoundsGeoJSON(territoriosFC);
-    if (!bounds) {
-      console.error("Não foi possível calcular o enquadramento: GeoJSON sem extensão válida.");
-      return;
-    }
-
-    enquadramentoAgendado = true;
-    // Espera o navegador concluir o layout do cartão do mapa. Isso evita que
-    // fitBounds seja calculado usando dimensões provisórias do contêiner.
-    requestAnimationFrame(() => {
-      enquadramentoAgendado = false;
-      if (mapaEnquadrado || !mapaCarregado || !dadosEstacoesCarregados) return;
-      const caixaMapa = map.getContainer().getBoundingClientRect();
-      if (caixaMapa.width < 100 || caixaMapa.height < 100) return;
-
-      map.resize();
-      map.fitBounds(bounds, {
-        padding: { top: 38, right: 38, bottom: 38, left: 38 },
-        maxZoom: 11,
-        duration: 0,
-      });
-      mapaEnquadrado = true;
-    });
-  }
-
-  function atualizarVisibilidadeTerritorios() {
-    // Os polígonos das subprefeituras são parte permanente da leitura espacial.
-    ["territories-fill", "territories-line"].forEach((id) => {
-      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "visible");
-    });
-  }
-
-  function instalarCamadasUTCI() {
-    if (!mapaCarregado) return;
-
-    if (!map.getSource("territories")) {
-      map.addSource("territories", { type: "geojson", data: territoriosFC });
-    } else {
-      map.getSource("territories").setData(territoriosFC);
-    }
-    if (!map.getSource("stations")) {
-      map.addSource("stations", { type: "geojson", data: estacoesFC });
-    } else {
-      map.getSource("stations").setData(estacoesFC);
-    }
-
-    const firstSymbol = (map.getStyle().layers || []).find((layer) => layer.type === "symbol");
-    const before = firstSymbol ? firstSymbol.id : undefined;
-
-    if (!map.getLayer("territories-fill")) {
-      const layer = {
-        id: "territories-fill",
-        type: "fill",
-        source: "territories",
-        paint: {
-          "fill-color": ["coalesce", ["get", "utci_cor"], "#94a3b8"],
-          "fill-opacity": 0.34,
-        },
-      };
-      if (before) map.addLayer(layer, before);
-      else map.addLayer(layer);
-    }
-    if (!map.getLayer("territories-line")) {
-      const layer = {
-        id: "territories-line",
-        type: "line",
-        source: "territories",
-        paint: { "line-color": "#00d9ff", "line-width": 1.6 },
-      };
-      if (before) map.addLayer(layer, before);
-      else map.addLayer(layer);
-    }
-    if (!map.getLayer("stations-circles")) {
-      map.addLayer({
-        id: "stations-circles",
-        type: "circle",
-        source: "stations",
-        paint: {
-          "circle-radius": 15,
-          "circle-color": ["coalesce", ["get", "cor"], "#94a3b8"],
-          "circle-stroke-color": "#172033",
-          "circle-stroke-width": 2,
-          "circle-opacity": 0.96,
-        },
-      });
-    }
-    if (!map.getLayer("stations-labels")) {
-      map.addLayer({
-        id: "stations-labels",
-        type: "symbol",
-        source: "stations",
-        layout: {
-          "text-field": [
-            "case",
-            ["==", ["get", "utci_c"], null],
-            "—",
-            ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°C"],
-          ],
-          "text-size": 11.5,
-          "text-allow-overlap": true,
-        },
-        paint: {
-          "text-color": ["coalesce", ["get", "fg"], "#111"],
-          "text-halo-color": "rgba(255,255,255,0.7)",
-          "text-halo-width": 0.8,
-        },
-      });
-    }
-
-    registrarIconesDefesaCivil(alertasSubprefeiturasFC);
-    if (!map.getSource("defesa-civil-subprefeituras")) {
-      map.addSource("defesa-civil-subprefeituras", { type: "geojson", data: alertasSubprefeiturasFC });
-    } else {
-      map.getSource("defesa-civil-subprefeituras").setData(alertasSubprefeiturasFC);
-    }
-    if (!map.getLayer("defesa-civil-markers")) {
-      map.addLayer({
-        id: "defesa-civil-markers",
-        type: "symbol",
-        source: "defesa-civil-subprefeituras",
-        layout: {
-          "icon-image": ["get", "icone"],
-          "icon-size": 0.60,
-          "icon-anchor": "center",
-          "icon-allow-overlap": true,
-          "icon-ignore-placement": true,
-        },
-      });
-    }
-
-    if (!eventosDefesaCivilRegistrados) {
-      map.on("click", "defesa-civil-markers", (evento) => {
-        const feature = evento.features?.[0];
-        if (!feature) return;
-        new maplibregl.Popup({ maxWidth: "330px", className: "popup-legivel" })
-          .setLngLat(feature.geometry.coordinates)
-          .setDOMContent(popupDefesaCivil(feature))
-          .addTo(map);
-      });
-      map.on("mouseenter", "defesa-civil-markers", () => { map.getCanvas().style.cursor = "pointer"; });
-      map.on("mouseleave", "defesa-civil-markers", () => { map.getCanvas().style.cursor = ""; });
-      eventosDefesaCivilRegistrados = true;
-    }
-
-    atualizarVisibilidadeTerritorios();
-
-    if (!eventosEstacoesRegistrados) {
-      map.on("click", "stations-circles", (ev) => {
-        const feature = ev.features?.[0];
-        const p = feature?.properties;
-        if (!p) return;
-        estacaoSelecionada = p;
-        renderSensacao();
-        const conteudo = document.createElement("div");
-        conteudo.style.cssText = "color:#111827 !important;background:#fff;font:14px/1.5 Arial,sans-serif";
-        const titulo = document.createElement("strong");
-        titulo.style.color = "#111827";
-        titulo.textContent = p.estacao || "Estação Helper";
-        const linha1 = document.createElement("div");
-        linha1.style.color = "#111827";
-        linha1.textContent = `Sensação térmica: ${p.utci_c ?? "—"} °C (${p.faixa ?? "faixa não informada"})`;
-        const linha2 = document.createElement("div");
-        linha2.style.color = "#111827";
-        linha2.textContent = `Temperatura do ar: ${p.ta_c ?? "—"} °C · Umidade relativa: ${p.ur_pct ?? "—"}%${urEstimada(p) ? " (estimada)" : ""}`;
-        conteudo.append(titulo, linha1, linha2);
-        new maplibregl.Popup({ maxWidth: "300px", className: "popup-legivel" })
-          .setLngLat(feature.geometry.coordinates)
-          .setDOMContent(conteudo)
-          .addTo(map);
-      });
-      map.on("mouseenter", "stations-circles", () => {
-        map.getCanvas().style.cursor = "pointer";
-      });
-      map.on("mouseleave", "stations-circles", () => {
-        map.getCanvas().style.cursor = "";
-      });
-      eventosEstacoesRegistrados = true;
-    }
-  }
-
-  function atualizarSelecao() {
-    if (!estacaoSelecionada) return;
-    const nome = estacaoSelecionada.estacao;
-    const atual = estacoesFC.features.find((feature) => feature.properties?.estacao === nome);
-    estacaoSelecionada = atual ? atual.properties : null;
-    renderSensacao();
-  }
-
-  async function atualizarDadosEstacoes() {
-    if (atualizacaoEmAndamento) return;
-    atualizacaoEmAndamento = true;
-    atualizarIndicador("Atualizando estações e subprefeituras…");
-
-    try {
-      const resposta = await fetch(`dados/estacoes.json?t=${Date.now()}`, {
-        cache: "no-store",
-        headers: { Accept: "application/json" },
-      });
-      if (!resposta.ok) throw new Error(`Servidor respondeu HTTP ${resposta.status}`);
-
-      const payload = await resposta.json();
-      const colecoes = extrairColecoes(payload);
-      if (!colecoes.estacoes || !colecoes.territorios) {
-        throw new Error("O arquivo não contém os GeoJSON de estações e subprefeituras esperados.");
+      if (!map.getSource("stations")) {
+        map.addSource("stations", { type: "geojson", data: estacoesFC });
+      } else {
+        map.getSource("stations").setData(estacoesFC);
       }
 
-      // Só troca os dados depois que ambas as coleções foram validadas.
-      estacoesFC = colecoes.estacoes;
-      territoriosFC = colecoes.territorios;
-      avisosDefesaCivil = payload.alertas_defesa_civil || null;
-      alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
-      dadosEstacoesCarregados = true;
-      atualizarCabecalho(payload.atualizado_em);
+      const firstSymbol = (map.getStyle().layers || []).find((layer) => layer.type === "symbol");
+      const before = firstSymbol ? firstSymbol.id : undefined;
 
-      if (mapaCarregado) instalarCamadasUTCI();
-      atualizarSelecao();
+      if (!map.getLayer("territories-fill")) {
+        const layer = {
+          id: "territories-fill",
+          type: "fill",
+          source: "territories",
+          paint: {
+            "fill-color": ["coalesce", ["get", "utci_cor"], "#94a3b8"],
+            "fill-opacity": 0.34,
+          },
+        };
+        if (before) map.addLayer(layer, before);
+        else map.addLayer(layer);
+      }
+      if (!map.getLayer("territories-line")) {
+        const layer = {
+          id: "territories-line",
+          type: "line",
+          source: "territories",
+          paint: { "line-color": "#00d9ff", "line-width": 1.6 },
+        };
+        if (before) map.addLayer(layer, before);
+        else map.addLayer(layer);
+      }
+      if (!map.getLayer("stations-circles")) {
+        map.addLayer({
+          id: "stations-circles",
+          type: "circle",
+          source: "stations",
+          paint: {
+            "circle-radius": 15,
+            "circle-color": ["coalesce", ["get", "cor"], "#94a3b8"],
+            "circle-stroke-color": "#172033",
+            "circle-stroke-width": 2,
+            "circle-opacity": 0.96,
+          },
+        });
+      }
+      if (!map.getLayer("stations-labels")) {
+        map.addLayer({
+          id: "stations-labels",
+          type: "symbol",
+          source: "stations",
+          layout: {
+            "text-field": [
+              "case",
+              ["==", ["get", "utci_c"], null],
+              "—",
+              ["concat", ["to-string", ["round", ["get", "utci_c"]]], "°C"],
+            ],
+            "text-size": 11.5,
+            "text-allow-overlap": true,
+          },
+          paint: {
+            "text-color": ["coalesce", ["get", "fg"], "#111"],
+            "text-halo-color": "rgba(255,255,255,0.7)",
+            "text-halo-width": 0.8,
+          },
+        });
+      }
+
+      registrarIconesDefesaCivil(alertasSubprefeiturasFC);
+      if (!map.getSource("defesa-civil-subprefeituras")) {
+        map.addSource("defesa-civil-subprefeituras", { type: "geojson", data: alertasSubprefeiturasFC });
+      } else {
+        map.getSource("defesa-civil-subprefeituras").setData(alertasSubprefeiturasFC);
+      }
+      if (!map.getLayer("defesa-civil-markers")) {
+        map.addLayer({
+          id: "defesa-civil-markers",
+          type: "symbol",
+          source: "defesa-civil-subprefeituras",
+          layout: {
+            "icon-image": ["get", "icone"],
+            "icon-size": 0.60,
+            "icon-anchor": "center",
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
+        });
+      }
+
+      if (!eventosDefesaCivilRegistrados) {
+        map.on("click", "defesa-civil-markers", (evento) => {
+          const feature = evento.features?.[0];
+          if (!feature) return;
+          new maplibregl.Popup({ maxWidth: "330px", className: "popup-legivel" })
+            .setLngLat(feature.geometry.coordinates)
+            .setDOMContent(popupDefesaCivil(feature))
+            .addTo(map);
+        });
+        map.on("mouseenter", "defesa-civil-markers", () => { map.getCanvas().style.cursor = "pointer"; });
+        map.on("mouseleave", "defesa-civil-markers", () => { map.getCanvas().style.cursor = ""; });
+        eventosDefesaCivilRegistrados = true;
+      }
+
+      atualizarVisibilidadeTerritorios();
+
+      if (!eventosEstacoesRegistrados) {
+        map.on("click", "stations-circles", (ev) => {
+          const feature = ev.features?.[0];
+          const p = feature?.properties;
+          if (!p) return;
+          estacaoSelecionada = p;
+          renderSensacao();
+          const conteudo = document.createElement("div");
+          conteudo.style.cssText = "color:#111827 !important;background:#fff;font:14px/1.5 Arial,sans-serif";
+          const titulo = document.createElement("strong");
+          titulo.style.color = "#111827";
+          titulo.textContent = p.estacao || "Estação Helper";
+          const linha1 = document.createElement("div");
+          linha1.style.color = "#111827";
+          linha1.textContent = `Sensação térmica: ${p.utci_c ?? "—"} °C (${p.faixa ?? "faixa não informada"})`;
+          const linha2 = document.createElement("div");
+          linha2.style.color = "#111827";
+          linha2.textContent = `Temperatura do ar: ${p.ta_c ?? "—"} °C · Umidade relativa: ${p.ur_pct ?? "—"}%${urEstimada(p) ? " (estimada)" : ""}`;
+          conteudo.append(titulo, linha1, linha2);
+          new maplibregl.Popup({ maxWidth: "300px", className: "popup-legivel" })
+            .setLngLat(feature.geometry.coordinates)
+            .setDOMContent(conteudo)
+            .addTo(map);
+        });
+        map.on("mouseenter", "stations-circles", () => {
+          map.getCanvas().style.cursor = "pointer";
+        });
+        map.on("mouseleave", "stations-circles", () => {
+          map.getCanvas().style.cursor = "";
+        });
+        eventosEstacoesRegistrados = true;
+      }
+    }
+
+    function atualizarSelecao() {
+      if (!estacaoSelecionada) return;
+      const nome = estacaoSelecionada.estacao;
+      const atual = estacoesFC.features.find((feature) => feature.properties?.estacao === nome);
+      estacaoSelecionada = atual ? atual.properties : null;
+      renderSensacao();
+    }
+
+    async function atualizarDadosEstacoes() {
+      if (atualizacaoEmAndamento) return;
+      atualizacaoEmAndamento = true;
+      atualizarIndicador("Atualizando estações e subprefeituras…");
+
+      try {
+        const resposta = await fetch(`dados/estacoes.json?t=${Date.now()}`, {
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        });
+        if (!resposta.ok) throw new Error(`Servidor respondeu HTTP ${resposta.status}`);
+
+        const payload = await resposta.json();
+        const colecoes = extrairColecoes(payload);
+        if (!colecoes.estacoes || !colecoes.territorios) {
+          throw new Error("O arquivo não contém os GeoJSON de estações e subprefeituras esperados.");
+        }
+
+        // Só troca os dados depois que ambas as coleções foram validadas.
+        estacoesFC = colecoes.estacoes;
+        territoriosFC = colecoes.territorios;
+        avisosDefesaCivil = payload.alertas_defesa_civil || null;
+        alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
+        dadosEstacoesCarregados = true;
+        atualizarCabecalho(payload.atualizado_em);
+
+        if (mapaCarregado) instalarCamadasUTCI();
+        atualizarSelecao();
+        ajustarEnquadramentoInicial();
+
+        const horario = horarioLocal(
+          payload.atualizado_em || payload.gerado_em || payload.timestamp || payload.created_at
+        );
+        const horarioDC = horarioLocal(avisosDefesaCivil?.verificado_em);
+        const consultaDCValida = Boolean(avisosDefesaCivil?.consultado && avisosDefesaCivil?.estrutura_ok);
+        const textoDC = consultaDCValida
+          ? `Alertas da Defesa Civil de Porto Alegre: ${horarioDC ? ` às ${horarioDC}` : " nesta atualização"}.`
+          : "Alertas da Defesa Civil de Porto Alegre: ";
+        atualizarIndicador(
+          horario
+            ? `Estações Meteorológicas atualizadas em ${horario}. ${textoDC}`
+            : `Estações Meteorológicas: ${estacoesFC.features.length} pontos atualizados. ${textoDC}`
+        );
+      } catch (erro) {
+        console.error("Falha ao atualizar dados das estações:", erro);
+        const jaTemDados = estacoesFC.features.length > 0;
+        atualizarIndicador(
+          jaTemDados
+            ? "Não foi possível atualizar agora. Exibindo a última leitura disponível."
+            : "Não foi possível carregar as estações. Nova tentativa em 10 minutos.",
+          true
+        );
+      } finally {
+        atualizacaoEmAndamento = false;
+      }
+    }
+
+    map.on("load", () => {
+      mapaCarregado = true;
+      if (dadosEstacoesCarregados) {
+        alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
+      }
+      instalarCamadasUTCI();
       ajustarEnquadramentoInicial();
+      agendarReposicionamentoAlertas();
+    });
 
-      const horario = horarioLocal(
-        payload.atualizado_em || payload.gerado_em || payload.timestamp || payload.created_at
-      );
-      const horarioDC = horarioLocal(avisosDefesaCivil?.verificado_em);
-      const consultaDCValida = Boolean(avisosDefesaCivil?.consultado && avisosDefesaCivil?.estrutura_ok);
-      const textoDC = consultaDCValida
-        ? `Alertas da Defesa Civil de Porto Alegre: ${horarioDC ? ` às ${horarioDC}` : " nesta atualização"}.`
-        : "Alertas da Defesa Civil de Porto Alegre: ";
-      atualizarIndicador(
-        horario
-          ? `Estações Meteorológicas atualizadas em ${horario}. ${textoDC}`
-          : `Estações Meteorológicas: ${estacoesFC.features.length} pontos atualizados. ${textoDC}`
-      );
-    } catch (erro) {
-      console.error("Falha ao atualizar dados das estações:", erro);
-      const jaTemDados = estacoesFC.features.length > 0;
-      atualizarIndicador(
-        jaTemDados
-          ? "Não foi possível atualizar agora. Exibindo a última leitura disponível."
-          : "Não foi possível carregar as estações. Nova tentativa em 10 minutos.",
-        true
-      );
-    } finally {
-      atualizacaoEmAndamento = false;
-    }
+    // Primeira leitura ao abrir a página e novas leituras a cada 10 minutos (ritmo das estações).
+    atualizarDadosEstacoes();
+    window.setInterval(atualizarDadosEstacoes, 10 * 60 * 1000);
   }
-
-  map.on("load", () => {
-    mapaCarregado = true;
-    if (dadosEstacoesCarregados) {
-      alertasSubprefeiturasFC = construirAlertasSubprefeituras(territoriosFC, avisosDefesaCivil);
-    }
-    instalarCamadasUTCI();
-    ajustarEnquadramentoInicial();
-    agendarReposicionamentoAlertas();
-  });
-
-
-  // Primeira leitura ao abrir a página e novas leituras a cada 10 minutos (ritmo das estações).
-  atualizarDadosEstacoes();
-  window.setInterval(atualizarDadosEstacoes, 10 * 60 * 1000);
-}
   renderNiveis(); renderTudo(); iniciarMapa();
 })();
