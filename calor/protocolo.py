@@ -1,6 +1,6 @@
 """Lógica do Protocolo de Sensação Térmica (Calor) de Porto Alegre.
 
-Regras operacionais com trava diária, histerese e memória multidiária:
+Regras operacionais com trava diária e memória multidiária:
 1. Nível base de cada dia (24h completas, 00h–23h) pela UTCI do consenso multimodelo
    (média ECMWF + GFS), exigindo número mínimo de horas no dia acima dos limiares
    e filtro noturno para Calor Nível 2 e Calor Nível 3.
@@ -24,8 +24,8 @@ Regras operacionais com trava diária, histerese e memória multidiária:
    - Hoje (D+0): horas passadas (hora < hora_atual) são congeladas e reinjetadas caso
      ausentes no feed novo; o nível emitido para Hoje nunca é rebaixado no decorrer do dia,
      e só pode subir se ainda houver horas críticas no presente/futuro (hora >= hora_atual).
-   - Próximos dias (D+1..D+4): histerese assimétrica com banda morta específica por nível
-     e confirmação em rodadas consecutivas antes de rebaixar um nível já anunciado.
+   - Próximos dias (D+1..D+4): sem trava entre rodadas; refletem o nível da previsão vigente
+     (opcionalmente com suavização time-lagged ensemble nas séries horárias).
 Por fim, o horário crítico é recalculado para o nível final do dia.
 """
 from __future__ import annotations
@@ -464,12 +464,12 @@ def _recalcular_janela(d: dict) -> None:
 
 
 # --------------------------------------------------------------------------------------
-# Persistência de estado, time-lagged ensemble, histerese e trava diária
+# Persistência de estado, time-lagged ensemble e trava diária de Hoje (D+0)
 # --------------------------------------------------------------------------------------
 
 def carregar_estado_diario(caminho: Path | str | None) -> dict[str, Any]:
-    """Carrega o estado persistido de dias consolidados, previsões futuras e rodadas."""
-    base: dict[str, Any] = {"dias": {}, "futuros": {}, "rodadas": []}
+    """Carrega o estado persistido dos dias consolidados e cache de rodadas."""
+    base: dict[str, Any] = {"dias": {}, "rodadas": []}
     if not caminho:
         return base
     p = Path(caminho)
@@ -480,7 +480,6 @@ def carregar_estado_diario(caminho: Path | str | None) -> dict[str, Any]:
         if isinstance(dados, dict):
             return {
                 "dias": dados.get("dias") if isinstance(dados.get("dias"), dict) else {},
-                "futuros": dados.get("futuros") if isinstance(dados.get("futuros"), dict) else {},
                 "rodadas": dados.get("rodadas") if isinstance(dados.get("rodadas"), list) else [],
             }
     except (OSError, ValueError, TypeError):
@@ -494,7 +493,7 @@ def salvar_estado_diario(
     hoje_iso: str,
     manter_dias: int = 7,
 ) -> None:
-    """Persiste o estado diário, futuros travados e cache de rodadas em JSON."""
+    """Persiste o estado diário (Hoje e histórico recente) e cache de rodadas em JSON."""
     if not caminho:
         return
     p = Path(caminho)
@@ -503,10 +502,6 @@ def salvar_estado_diario(
     dias_filtrados = {
         k: v for k, v in (estado.get("dias") or {}).items()
         if k >= limite
-    }
-    futuros_filtrados = {
-        k: v for k, v in (estado.get("futuros") or {}).items()
-        if k > hoje_iso
     }
 
     rodadas_limpas = []
@@ -524,7 +519,6 @@ def salvar_estado_diario(
         json.dumps(
             {
                 "dias": dias_filtrados,
-                "futuros": futuros_filtrados,
                 "rodadas": rodadas_limpas,
             },
             ensure_ascii=False,
@@ -733,109 +727,6 @@ def aplicar_trava_diaria(
     return out
 
 
-def aplicar_histerese_futuros(
-    futuros_e_hoje: list[dict],
-    futuros_salvos: dict[str, dict[str, Any]],
-    hoje_iso: str,
-    confirmacoes_rebaixamento: int = 2,
-) -> list[dict]:
-    """
-    Histerese assimétrica para os dias futuros (D+1..D+4):
-    - Subidas de nível são aplicadas de imediato (princípio da precaução).
-    - Rebaixamentos só ocorrem quando o recuo ultrapassa a banda morta (deadband)
-      específica da fronteira do nível anterior E se confirma por
-      `confirmacoes_rebaixamento` rodadas consecutivas.
-    """
-    for d in futuros_e_hoje:
-        data_d = d["data"]
-        if data_d <= hoje_iso:
-            continue
-
-        salvo = futuros_salvos.get(data_d)
-        niv_novo = int(d["nivel"])
-        if not salvo:
-            futuros_salvos[data_d] = {
-                "nivel": niv_novo,
-                "quedas_consecutivas": 0,
-                "gatilho": d["gatilho"],
-                "motivo": d["motivo"],
-            }
-            continue
-
-        niv_ant = int(salvo["nivel"])
-        if niv_novo >= niv_ant:
-            futuros_salvos[data_d] = {
-                "nivel": niv_novo,
-                "quedas_consecutivas": 0,
-                "gatilho": d["gatilho"],
-                "motivo": d["motivo"],
-            }
-            continue
-
-        pico = float(d["pico_utci"])
-        h_n5 = int(d["horas_n5"])
-        h_n4 = int(d["horas_n4"])
-        h_n3 = int(d["horas_n3"])
-        h_32 = int(d["horas_32"])
-        h_n2 = int(d["horas_n2"])
-        utci_arr = d.get("_utci")
-
-        def _horas_acima(limiar: float) -> int:
-            if utci_arr is None:
-                return 0
-            return int(np.sum(np.asarray(utci_arr, dtype=np.float64) >= limiar))
-
-        if niv_ant >= 5:
-            dentro_banda_morta = (pico >= 45.0 and h_n5 >= 1) or (_horas_acima(45.0) >= 2)
-        elif niv_ant == 4:
-            dentro_banda_morta = (pico >= 37.0 and h_n4 >= 2) or (_horas_acima(37.0) >= 3)
-        elif niv_ant == 3:
-            dentro_banda_morta = (pico >= 33.0 and h_n3 >= 2) or (_horas_acima(33.0) >= 3)
-        elif niv_ant == 2:
-            dentro_banda_morta = pico >= 31.0 and (
-                h_32 >= 3 or h_n2 >= 6 or _horas_acima(31.0) >= 4
-            )
-        else:
-            dentro_banda_morta = False
-
-        if dentro_banda_morta:
-            quedas = 0
-            manter = True
-            razao = f"na banda morta (pico {pico:.1f}°C)"
-        else:
-            quedas = int(salvo.get("quedas_consecutivas", 0)) + 1
-            manter = quedas < confirmacoes_rebaixamento
-            razao = f"aguardando confirmação ({quedas}/{confirmacoes_rebaixamento} rodadas)"
-
-        if manter:
-            d["nivel"] = niv_ant
-            d["travado_de"] = niv_novo
-            d["gatilho"] = (
-                f"{salvo.get('gatilho', d['gatilho'])} "
-                f"[histerese manteve Calor Nível {niv_ant}; {razao}]"
-            )
-            d["motivo"] = (
-                f"{d['motivo']} "
-                f"(Calor Nível {niv_ant} mantido preventivamente após rodada anterior mais quente.)"
-            )
-            _recalcular_janela(d)
-            futuros_salvos[data_d] = {
-                "nivel": niv_ant,
-                "quedas_consecutivas": quedas,
-                "gatilho": salvo.get("gatilho", d["gatilho"]),
-                "motivo": salvo.get("motivo", d["motivo"]),
-            }
-        else:
-            futuros_salvos[data_d] = {
-                "nivel": niv_novo,
-                "quedas_consecutivas": 0,
-                "gatilho": d["gatilho"],
-                "motivo": d["motivo"],
-            }
-
-    return futuros_e_hoje
-
-
 def _calcular_tmin_noites_seguintes(df_ord: pd.DataFrame) -> dict[str, float]:
     """
     Calcula a temperatura mínima da noite subsequente a cada dia D, considerando
@@ -871,7 +762,7 @@ def executar_protocolo_completo(
     hora_atual: int | None = None,
     min_horas_futuras_upgrade: int = 2,
     suavizar_rodadas: bool = False,
-    confirmacoes_rebaixamento_futuros: int = 2,
+    confirmacoes_rebaixamento_futuros: int = 1,
 ) -> list[dict]:
     """
     Pipeline completo recomendado para o painel:
@@ -879,8 +770,11 @@ def executar_protocolo_completo(
     2. Congela e reinjeta horas passadas (hora < hora_atual) de Hoje com o cache salvo.
     3. Calcula a mínima da noite subsequente (21h D → 06h D+1) para recuperação noturna.
     4. Aplica `aplicar_regras_multidiarias` com o histórico recente.
-    5. Aplica `aplicar_trava_diaria` a Hoje (D+0) e histerese assimétrica aos dias futuros.
+    5. Aplica `aplicar_trava_diaria` exclusivamente a Hoje (D+0).
+       (Os dias futuros D+1..D+4 não recebem trava entre rodadas;
+        `confirmacoes_rebaixamento_futuros` é mantido apenas por compatibilidade.)
     """
+    del confirmacoes_rebaixamento_futuros  # não retém níveis em D+1..D+4
     if df.empty:
         return []
 
@@ -890,7 +784,6 @@ def executar_protocolo_completo(
 
     estado = carregar_estado_diario(caminho_estado)
     dias_salvos: dict[str, dict] = estado.setdefault("dias", {})
-    futuros_salvos: dict[str, dict] = estado.setdefault("futuros", {})
     rodadas_salvas: list[dict] = estado.setdefault("rodadas", [])
 
     snapshot_atual: dict[str, dict[str, float]] | None = None
@@ -955,14 +848,6 @@ def executar_protocolo_completo(
             permitir_upgrade_intradiario=permitir_upgrade_intradiario,
             hora_atual=hora_atual,
             min_horas_futuras_upgrade=min_horas_futuras_upgrade,
-        )
-
-    if confirmacoes_rebaixamento_futuros > 1 and caminho_estado is not None:
-        aplicar_histerese_futuros(
-            futuros_e_hoje,
-            futuros_salvos,
-            hoje_iso,
-            confirmacoes_rebaixamento=confirmacoes_rebaixamento_futuros,
         )
 
     for d in historico_anterior + [futuros_e_hoje[0]]:
