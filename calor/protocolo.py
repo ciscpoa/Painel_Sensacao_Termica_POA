@@ -469,7 +469,7 @@ def _recalcular_janela(d: dict) -> None:
 
 def carregar_estado_diario(caminho: Path | str | None) -> dict[str, Any]:
     """Carrega o estado persistido dos dias consolidados e cache de rodadas."""
-    base: dict[str, Any] = {"dias": {}, "rodadas": []}
+    base: dict[str, Any] = {"dias": {}, "futuros": {}, "rodadas": []}
     if not caminho:
         return base
     p = Path(caminho)
@@ -480,6 +480,7 @@ def carregar_estado_diario(caminho: Path | str | None) -> dict[str, Any]:
         if isinstance(dados, dict):
             return {
                 "dias": dados.get("dias") if isinstance(dados.get("dias"), dict) else {},
+                "futuros": dados.get("futuros") if isinstance(dados.get("futuros"), dict) else {},
                 "rodadas": dados.get("rodadas") if isinstance(dados.get("rodadas"), list) else [],
             }
     except (OSError, ValueError, TypeError):
@@ -519,6 +520,7 @@ def salvar_estado_diario(
         json.dumps(
             {
                 "dias": dias_filtrados,
+                "futuros": {},
                 "rodadas": rodadas_limpas,
             },
             ensure_ascii=False,
