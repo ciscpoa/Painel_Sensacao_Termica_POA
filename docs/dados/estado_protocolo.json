@@ -228,36 +228,7 @@
       "modelo": "ensemble"
     }
   },
-  "futuros": {
-    "2026-12-19": {
-      "nivel": 1,
-      "quedas_consecutivas": 0,
-      "gatilho": "Calor Nível 1 (Carga insuficiente para Calor Nível 2)",
-      "motivo": "Sem calor intenso prolongado previsto.",
-      "modelo": "ensemble"
-    },
-    "2026-12-20": {
-      "nivel": 3,
-      "quedas_consecutivas": 0,
-      "gatilho": "UTCI ≥34°C por 6h (≥3h)",
-      "motivo": "Sensação térmica de 34 °C ou mais por 6 horas.",
-      "modelo": "ensemble"
-    },
-    "2026-12-21": {
-      "nivel": 4,
-      "quedas_consecutivas": 1,
-      "gatilho": "UTCI ≥38°C por 3h (≥3h)",
-      "motivo": "Sensação térmica de 38 °C ou mais por 3 horas.",
-      "modelo": "ensemble"
-    },
-    "2026-12-22": {
-      "nivel": 3,
-      "quedas_consecutivas": 0,
-      "gatilho": "UTCI ≥34°C por 7h (≥3h)",
-      "motivo": "Sensação térmica de 34 °C ou mais por 7 horas.",
-      "modelo": "ensemble"
-    }
-  },
+  "futuros": {},
   "rodadas": [
     {
       "id": "2026-12-14T10:48",
