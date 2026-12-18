@@ -24,8 +24,8 @@ Regras operacionais com trava diária, histerese e memória multidiária:
    - Hoje (D+0): horas passadas (hora < hora_atual) são congeladas e reinjetadas caso
      ausentes no feed novo; o nível emitido para Hoje nunca é rebaixado no decorrer do dia,
      e só pode subir se ainda houver horas críticas no presente/futuro (hora >= hora_atual).
-   - Próximos dias (D+1..D+4): histerese assimétrica com banda morta e confirmação em
-     rodadas consecutivas antes de rebaixar um nível já anunciado.
+   - Próximos dias (D+1..D+4): histerese assimétrica com banda morta específica por nível
+     e confirmação em rodadas consecutivas antes de rebaixar um nível já anunciado.
 Por fim, o horário crítico é recalculado para o nível final do dia.
 """
 from __future__ import annotations
@@ -742,8 +742,9 @@ def aplicar_histerese_futuros(
     """
     Histerese assimétrica para os dias futuros (D+1..D+4):
     - Subidas de nível são aplicadas de imediato (princípio da precaução).
-    - Rebaixamentos só ocorrem quando o recuo ultrapassa a banda morta (deadband) E
-      se confirma por `confirmacoes_rebaixamento` rodadas consecutivas.
+    - Rebaixamentos só ocorrem quando o recuo ultrapassa a banda morta (deadband)
+      específica da fronteira do nível anterior E se confirma por
+      `confirmacoes_rebaixamento` rodadas consecutivas.
     """
     for d in futuros_e_hoje:
         data_d = d["data"]
@@ -772,14 +773,30 @@ def aplicar_histerese_futuros(
             continue
 
         pico = float(d["pico_utci"])
+        h_n5 = int(d["horas_n5"])
+        h_n4 = int(d["horas_n4"])
         h_n3 = int(d["horas_n3"])
         h_32 = int(d["horas_32"])
         h_n2 = int(d["horas_n2"])
+        utci_arr = d.get("_utci")
 
-        dentro_banda_morta = (
-            (niv_ant >= 3 and pico >= 33.0 and h_n3 >= 2)
-            or (niv_ant == 2 and pico >= 31.0 and (h_32 >= 3 or h_n2 >= 6))
-        )
+        def _horas_acima(limiar: float) -> int:
+            if utci_arr is None:
+                return 0
+            return int(np.sum(np.asarray(utci_arr, dtype=np.float64) >= limiar))
+
+        if niv_ant >= 5:
+            dentro_banda_morta = (pico >= 45.0 and h_n5 >= 1) or (_horas_acima(45.0) >= 2)
+        elif niv_ant == 4:
+            dentro_banda_morta = (pico >= 37.0 and h_n4 >= 2) or (_horas_acima(37.0) >= 3)
+        elif niv_ant == 3:
+            dentro_banda_morta = (pico >= 33.0 and h_n3 >= 2) or (_horas_acima(33.0) >= 3)
+        elif niv_ant == 2:
+            dentro_banda_morta = pico >= 31.0 and (
+                h_32 >= 3 or h_n2 >= 6 or _horas_acima(31.0) >= 4
+            )
+        else:
+            dentro_banda_morta = False
 
         if dentro_banda_morta:
             quedas = 0
@@ -797,7 +814,10 @@ def aplicar_histerese_futuros(
                 f"{salvo.get('gatilho', d['gatilho'])} "
                 f"[histerese manteve Calor Nível {niv_ant}; {razao}]"
             )
-            d["motivo"] = salvo.get("motivo", d["motivo"])
+            d["motivo"] = (
+                f"{d['motivo']} "
+                f"(Calor Nível {niv_ant} mantido preventivamente após rodada anterior mais quente.)"
+            )
             _recalcular_janela(d)
             futuros_salvos[data_d] = {
                 "nivel": niv_ant,
