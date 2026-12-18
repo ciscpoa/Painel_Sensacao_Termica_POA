@@ -11,7 +11,7 @@
 <meta property="og:title" content="Painel de Sensação Térmica de Porto Alegre — previsão e alertas">
 <meta property="og:description" content="Nível de alerta, sensação térmica atual, índice UV e cuidados para os próximos dias.">
 <meta property="og:url" content="https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/">
-<meta property="og:image" content="https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/img/compartilhar.png?v=202612181527">
+<meta property="og:image" content="https://ciscpoa.github.io/Painel_Sensacao_Termica_POA/img/compartilhar.png?v=202612181514">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
@@ -182,18 +182,20 @@ main { flex: 1; padding: clamp(24px, 2.6vw, 38px) 0 clamp(44px, 4vw, 64px); }
 .regua .ticks { position: relative; height: 22px; font-size: clamp(9.5px, 0.25vw + 8.5px, 10.5px); letter-spacing: -0.02em; color: var(--muda); white-space: nowrap; }
 .regua .ticks span { position: absolute; transform: translateX(-50%); }
 .rotulo-grupo { margin: 16px 0 6px; color: var(--tinta2); font-size: 12px; font-weight: 650; letter-spacing: 0.035em; text-transform: uppercase; }
-.horas { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
-.horas > div { min-width: 0; min-height: 120px; padding: 12px 10px; border: 0; border-radius: 10px; display: flex; flex-direction: column; }
+/* Grade que agrupa os cards de estresse térmico */
+.horas { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; }
+/* Cada cartão colorido (verde, amarelo, laranja, vermelho, roxo) */
+.horas > div, .faixa-horas { box-sizing: border-box; min-width: 0; min-height: 120px; padding: 12px; border: 0; border-radius: 10px; display: flex; flex-direction: column; overflow-wrap: break-word; }
 .lista-periodos { list-style: none; padding: 0; margin: 6px 0 0; color: inherit; font-size: clamp(11.5px, 0.3vw + 10px, 13.5px); line-height: 1.4; opacity: 0.90; }
 .lista-periodos li { position: relative; padding-left: 12px; }
 .lista-periodos li + li { margin-top: 3px; }
 .lista-periodos li::before { content: ""; position: absolute; left: 0; top: 0.45em; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .horas > div + div { border-left: 0; }
-.horas > div:first-child { padding-left: 10px; }
-.horas b { display: block; font-size: clamp(22px, 1.2vw + 14px, 28px); line-height: 1.15; }
-.resumo-faixa { display: flex; align-items: baseline; gap: 5px; }
-.resumo-faixa b { flex: none; }
-.horas .texto-resumo { flex: 1; min-width: 0; font-size: clamp(12px, 0.3vw + 10px, 13.5px) !important; line-height: 1.2 !important; }
+.horas > div:first-child { padding-left: 12px; }
+/* Empilha "12 horas" em cima e "no dia" logo abaixo */
+.resumo-faixa { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-bottom: 4px; min-width: 0; }
+.horas b, .resumo-faixa b { display: block; flex: none; font-size: clamp(1.15rem, 1.6vw, 1.55rem); font-weight: 800; line-height: 1.05; white-space: nowrap; }
+.horas .texto-resumo { display: block; min-width: 0; font-size: 0.8rem !important; font-weight: 600; line-height: 1.2 !important; white-space: normal; opacity: 0.88; }
 .horas .rotulo-estresse { display: block; margin-top: auto; padding-top: 10px; font-size: clamp(11.5px, 0.3vw + 10px, 13.5px); font-weight: 750; line-height: 1.25; }
 .horas span { font-size: clamp(11.5px, 0.3vw + 10px, 13.5px); line-height: 1.3; display: flex; align-items: center; gap: 4px; }
 .ponto-faixa { width: 8px; height: 8px; flex: none; display: inline-block; border-radius: 2px; }
@@ -402,7 +404,6 @@ footer .emergencia { font-size: 16px; }
   .cartao-topo { flex-direction: column; }
   .btn-tabela { align-self: flex-end; }
   .cartao-topo > div { padding-right: 0; }
-  .horas .texto-resumo { display: inline; }
 }
 @media print {
   .faixa-inst, .atalhos, .cabecalho .acoes, .btn-tabela, .compartilhar, details.tecnico { display: none !important; }
@@ -446,7 +447,7 @@ footer .emergencia { font-size: 16px; }
     <article class="mapa-card" id="mapa-card">
       <div class="mapa-cab">
         <h2 class="rotulo">Mapa de sensação térmica e alertas da Defesa Civil<small>Clique em uma estação ou alerta no mapa abaixo para ver as informações locais.<span id="mapa-atualizado" class="mapa-atualizado" aria-live="polite">Carregando estações meteorológicas e alertas da Defesa Civil…</span></small></h2>
-</div>
+      </div>
       <div id="mapa-utci" class="mapa-box"></div>
     </article>
   </section>
@@ -494,7 +495,7 @@ footer .emergencia { font-size: 16px; }
   </details>
 
 </main>
-  
+
 <footer>
   <div class="largura">
     <img class="logos-rodape" src="img/dvs-cisc.png" width="3972" height="453" alt="CISC, Diretoria de Vigilância em Saúde, Sistema Único de Saúde e Prefeitura de Porto Alegre – Secretaria de Saúde">
@@ -506,9 +507,9 @@ footer .emergencia { font-size: 16px; }
   </div>
 </footer>
 <div id="tooltip" hidden></div>
-<script src="lib/d3.min.js?v=202612181527"></script>
-<script src="dados/previsao.js?v=202612181527"></script>
+<script src="lib/d3.min.js?v=202612181514"></script>
+<script src="dados/previsao.js?v=202612181514"></script>
 <script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
-<script src="app.js?v=202612181527"></script>
+<script src="app.js?v=202612181514"></script>
 </body>
 </html>
