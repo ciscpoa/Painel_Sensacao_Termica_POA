@@ -239,39 +239,33 @@ def test_trava_diaria_e_memoria_multidiaria(tmp_path):
     assert res_extrema[0]["nivel"] == 5
 
 
-def test_histerese_futuros_banda_morta_e_confirmacao(tmp_path):
+def test_futuros_sem_trava_refletem_previsao_atual(tmp_path):
     estado_path = tmp_path / "estado_protocolo.json"
-    d0 = dia(24.0, 0, tmin_noite=18.0, data="2026-12-01")
+    d0_quente = dia(39.0, 3, tmin_noite=22.0, data="2026-12-18")
+    d1_quente = dia(39.0, 3, tmin_noite=22.0, data="2026-12-19")
 
-    # Rodada 1: D+1 em Calor Nível 3
-    d1_r1 = dia(35.0, 3, tmin_noite=22.0, data="2026-12-02")
+    # Rodada 1: Hoje e D+1 em Calor Nível 4
     r1 = protocolo.executar_protocolo_completo(
-        pd.concat([d0, d1_r1], ignore_index=True), "2026-12-01", caminho_estado=estado_path
+        pd.concat([d0_quente, d1_quente], ignore_index=True),
+        "2026-12-18",
+        caminho_estado=estado_path,
+        confirmacoes_rebaixamento_futuros=2,
     )
-    assert r1[1]["nivel"] == 3
+    assert r1[0]["nivel"] == 4 and r1[1]["nivel"] == 4
 
-    # Rodada 2: D+1 recua ligeiramente para 2h >= 34 °C (pico 34,5 °C), mas segue na banda morta -> mantém N3
-    d1_r2 = dia(32.5, 4, tmin_noite=22.0, data="2026-12-02")
-    d1_r2.loc[d1_r2["time"].dt.hour.isin([12, 13]), "UTCI_MME"] = 34.5
+    # Rodada 2: previsão esfria. Hoje mantém N4 pela trava diária, mas D+1 cai direto para N3.
+    d0_frio = dia(24.0, 0, tmin_noite=18.0, data="2026-12-18")
+    d1_n3 = dia(35.0, 5, tmin_noite=22.0, data="2026-12-19")
+    d1_n3.loc[d1_n3["time"].dt.hour == 12, "UTCI_MME"] = 37.0
+
     r2 = protocolo.executar_protocolo_completo(
-        pd.concat([d0, d1_r2], ignore_index=True), "2026-12-01", caminho_estado=estado_path
+        pd.concat([d0_frio, d1_n3], ignore_index=True),
+        "2026-12-18",
+        caminho_estado=estado_path,
+        confirmacoes_rebaixamento_futuros=2,
     )
-    assert r2[1]["nivel"] == 3
-    assert "banda morta" in r2[1]["gatilho"]
-
-    # Rodada 3: 1ª rodada fora da banda morta (N1 bruto) -> aguarda confirmação na 2ª rodada
-    d1_frio = dia(26.0, 0, tmin_noite=18.0, data="2026-12-02")
-    r3 = protocolo.executar_protocolo_completo(
-        pd.concat([d0, d1_frio], ignore_index=True), "2026-12-01", caminho_estado=estado_path
-    )
-    assert r3[1]["nivel"] == 3
-    assert "aguardando confirmação" in r3[1]["gatilho"]
-
-    # Rodada 4: 2ª rodada consecutiva confirmando queda -> efetiva o rebaixamento para N1
-    r4 = protocolo.executar_protocolo_completo(
-        pd.concat([d0, d1_frio], ignore_index=True), "2026-12-01", caminho_estado=estado_path
-    )
-    assert r4[1]["nivel"] == 1
+    assert r2[0]["nivel"] == 4 and r2[0]["travado_de"] == 1
+    assert r2[1]["nivel"] == 3 and r2[1].get("travado_de") is None
 
 
 def test_suavizacao_time_lagged_ensemble(tmp_path):
