@@ -1,18 +1,5 @@
 {
   "dias": {
-    "2026-12-14": {
-      "data": "2026-12-14",
-      "nivel": 1,
-      "nivel_pre_acumulo": 1,
-      "gatilho": "Calor Nível 1 (Carga insuficiente para Calor Nível 2)",
-      "motivo": "Sem calor intenso prolongado previsto.",
-      "tmin_noite": 21.57000160217285,
-      "tmin_noite_seguinte": 20.470001220703125,
-      "tmin_recuperacao": 20.470001220703125,
-      "madrugada_valida": true,
-      "tipo_n2": null,
-      "pico_utci": 27.61
-    },
     "2026-12-15": {
       "data": "2026-12-15",
       "nivel": 2,
@@ -102,127 +89,140 @@
       "tmin_recuperacao": 24.357250213623047,
       "madrugada_valida": true,
       "tipo_n2": null,
-      "pico_utci": 39.98,
+      "pico_utci": 39.98
+    },
+    "2026-12-22": {
+      "data": "2026-12-22",
+      "nivel": 3,
+      "nivel_pre_acumulo": 3,
+      "gatilho": "UTCI ≥34°C por 5h (≥3h)",
+      "motivo": "Sensação térmica de 34 °C ou mais por 5 horas.",
+      "tmin_noite": 24.15725040435791,
+      "tmin_noite_seguinte": 24.25724983215332,
+      "tmin_recuperacao": 24.25724983215332,
+      "madrugada_valida": true,
+      "tipo_n2": null,
+      "pico_utci": 37.734481154967085,
       "serie_horaria": {
         "0": {
-          "UTCI_MME": 23.21,
-          "T2M_MME": 21.83,
-          "WBGT_MME": 21.06
+          "UTCI_MME": 25.12,
+          "T2M_MME": 24.56,
+          "WBGT_MME": 22.92
         },
         "1": {
-          "UTCI_MME": 23.38,
-          "T2M_MME": 21.63,
-          "WBGT_MME": 20.94
+          "UTCI_MME": 25.51,
+          "T2M_MME": 24.31,
+          "WBGT_MME": 22.91
         },
         "2": {
-          "UTCI_MME": 23.42,
-          "T2M_MME": 21.48,
-          "WBGT_MME": 20.86
+          "UTCI_MME": 25.99,
+          "T2M_MME": 24.18,
+          "WBGT_MME": 22.96
         },
         "3": {
-          "UTCI_MME": 23.25,
-          "T2M_MME": 21.36,
-          "WBGT_MME": 20.77
+          "UTCI_MME": 26.43,
+          "T2M_MME": 24.21,
+          "WBGT_MME": 23.02
         },
         "4": {
-          "UTCI_MME": 23.1,
-          "T2M_MME": 21.21,
-          "WBGT_MME": 20.79
+          "UTCI_MME": 26.2,
+          "T2M_MME": 24.16,
+          "WBGT_MME": 22.98
         },
         "5": {
-          "UTCI_MME": 22.97,
-          "T2M_MME": 21.16,
-          "WBGT_MME": 20.74
+          "UTCI_MME": 25.44,
+          "T2M_MME": 24.21,
+          "WBGT_MME": 22.89
         },
         "6": {
-          "UTCI_MME": 27.24,
-          "T2M_MME": 21.66,
-          "WBGT_MME": 22.27
+          "UTCI_MME": 27.33,
+          "T2M_MME": 24.53,
+          "WBGT_MME": 23.39
         },
         "7": {
-          "UTCI_MME": 32.13,
-          "T2M_MME": 23.08,
-          "WBGT_MME": 24.57
+          "UTCI_MME": 29.7,
+          "T2M_MME": 25.71,
+          "WBGT_MME": 24.44
         },
         "8": {
-          "UTCI_MME": 34.51,
-          "T2M_MME": 24.93,
-          "WBGT_MME": 25.79
+          "UTCI_MME": 31.71,
+          "T2M_MME": 27.21,
+          "WBGT_MME": 25.54
         },
         "9": {
-          "UTCI_MME": 36.07,
-          "T2M_MME": 26.66,
-          "WBGT_MME": 26.93
+          "UTCI_MME": 34.61,
+          "T2M_MME": 28.86,
+          "WBGT_MME": 26.89
         },
         "10": {
-          "UTCI_MME": 37.4,
-          "T2M_MME": 28.43,
-          "WBGT_MME": 27.98
+          "UTCI_MME": 37.42,
+          "T2M_MME": 28.98,
+          "WBGT_MME": 28.18
         },
         "11": {
-          "UTCI_MME": 38.15,
-          "T2M_MME": 30.13,
-          "WBGT_MME": 28.58
+          "UTCI_MME": 37.73,
+          "T2M_MME": 29.63,
+          "WBGT_MME": 28.78
         },
         "12": {
-          "UTCI_MME": 38.38,
-          "T2M_MME": 31.48,
-          "WBGT_MME": 28.67
+          "UTCI_MME": 36.38,
+          "T2M_MME": 29.71,
+          "WBGT_MME": 28.24
         },
         "13": {
-          "UTCI_MME": 38.86,
-          "T2M_MME": 32.28,
-          "WBGT_MME": 28.68
+          "UTCI_MME": 34.56,
+          "T2M_MME": 28.76,
+          "WBGT_MME": 27.64
         },
         "14": {
-          "UTCI_MME": 39.46,
-          "T2M_MME": 32.81,
-          "WBGT_MME": 28.77
+          "UTCI_MME": 32.48,
+          "T2M_MME": 27.06,
+          "WBGT_MME": 26.88
         },
         "15": {
-          "UTCI_MME": 39.98,
-          "T2M_MME": 33.08,
-          "WBGT_MME": 29.1
+          "UTCI_MME": 32.28,
+          "T2M_MME": 26.96,
+          "WBGT_MME": 26.75
         },
         "16": {
-          "UTCI_MME": 39.1,
-          "T2M_MME": 32.66,
-          "WBGT_MME": 28.33
+          "UTCI_MME": 31.7,
+          "T2M_MME": 27.06,
+          "WBGT_MME": 26.83
         },
         "17": {
-          "UTCI_MME": 37.45,
-          "T2M_MME": 32.06,
-          "WBGT_MME": 27.62
+          "UTCI_MME": 33.53,
+          "T2M_MME": 27.81,
+          "WBGT_MME": 27.2
         },
         "18": {
-          "UTCI_MME": 32.24,
-          "T2M_MME": 30.58,
-          "WBGT_MME": 26.24
+          "UTCI_MME": 31.39,
+          "T2M_MME": 27.21,
+          "WBGT_MME": 26.45
         },
         "19": {
-          "UTCI_MME": 27.45,
-          "T2M_MME": 28.81,
-          "WBGT_MME": 25.08
+          "UTCI_MME": 29.47,
+          "T2M_MME": 26.81,
+          "WBGT_MME": 25.83
         },
         "20": {
-          "UTCI_MME": 25.02,
-          "T2M_MME": 26.93,
-          "WBGT_MME": 24.02
+          "UTCI_MME": 27.7,
+          "T2M_MME": 26.28,
+          "WBGT_MME": 25.38
         },
         "21": {
-          "UTCI_MME": 24.64,
-          "T2M_MME": 26.06,
-          "WBGT_MME": 23.47
+          "UTCI_MME": 27.01,
+          "T2M_MME": 25.93,
+          "WBGT_MME": 25.13
         },
         "22": {
-          "UTCI_MME": 24.64,
-          "T2M_MME": 25.48,
-          "WBGT_MME": 23.21
+          "UTCI_MME": 26.31,
+          "T2M_MME": 25.61,
+          "WBGT_MME": 24.81
         },
         "23": {
-          "UTCI_MME": 24.6,
-          "T2M_MME": 24.98,
-          "WBGT_MME": 22.97
+          "UTCI_MME": 26.08,
+          "T2M_MME": 25.26,
+          "WBGT_MME": 24.37
         }
       },
       "modelo": "ensemble"
