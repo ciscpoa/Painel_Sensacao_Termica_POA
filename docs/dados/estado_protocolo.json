@@ -95,14 +95,14 @@
       "data": "2026-12-22",
       "nivel": 3,
       "nivel_pre_acumulo": 3,
-      "gatilho": "UTCI ≥34°C por 4h (≥3h) [escalonado de Calor Nível 2 → Calor Nível 3]",
+      "gatilho": "UTCI ≥34°C por 4h (≥3h)",
       "motivo": "Sensação térmica de 34 °C ou mais por 4 horas.",
       "tmin_noite": 24.57000160217285,
       "tmin_noite_seguinte": 23.82000160217285,
       "tmin_recuperacao": 23.82000160217285,
       "madrugada_valida": true,
       "tipo_n2": null,
-      "pico_utci": 37.04686749850908,
+      "pico_utci": 37.05,
       "serie_horaria": {
         "0": {
           "UTCI_MME": 25.74,
