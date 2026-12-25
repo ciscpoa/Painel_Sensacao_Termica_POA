@@ -98,8 +98,8 @@
       "gatilho": "UTCI ≥38°C por 7h (≥3h)",
       "motivo": "Sensação térmica de 38 °C ou mais por 7 horas.",
       "tmin_noite": 25.13224983215332,
-      "tmin_noite_seguinte": 24.40725040435791,
-      "tmin_recuperacao": 24.40725040435791,
+      "tmin_noite_seguinte": 23.90725040435791,
+      "tmin_recuperacao": 23.90725040435791,
       "madrugada_valida": true,
       "tipo_n2": null,
       "pico_utci": 42.24,
@@ -210,19 +210,19 @@
           "WBGT_MME": 25.19
         },
         "21": {
-          "UTCI_MME": 26.15,
-          "T2M_MME": 25.91,
-          "WBGT_MME": 24.97
+          "UTCI_MME": 26.05,
+          "T2M_MME": 25.13,
+          "WBGT_MME": 24.39
         },
         "22": {
-          "UTCI_MME": 26.33,
-          "T2M_MME": 25.76,
-          "WBGT_MME": 24.92
+          "UTCI_MME": 27.45,
+          "T2M_MME": 25.21,
+          "WBGT_MME": 24.46
         },
         "23": {
-          "UTCI_MME": 26.88,
-          "T2M_MME": 25.43,
-          "WBGT_MME": 24.78
+          "UTCI_MME": 27.48,
+          "T2M_MME": 25.18,
+          "WBGT_MME": 24.44
         }
       },
       "modelo": "ensemble"
