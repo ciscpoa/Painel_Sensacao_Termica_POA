@@ -95,7 +95,7 @@
       "data": "2026-12-25",
       "nivel": 4,
       "nivel_pre_acumulo": 3,
-      "gatilho": "UTCI ≥38°C por 5h (≥3h) [trava diária manteve Calor Nível 4; cálculo atual daria Calor Nível 3]",
+      "gatilho": "UTCI ≥38°C por 5h (≥3h) [trava diária manteve Calor Nível 4; cálculo atual daria Calor Nível 3] [trava diária manteve Calor Nível 4; cálculo atual daria Calor Nível 3]",
       "motivo": "Sensação térmica de 38 °C ou mais por 5 horas.",
       "tmin_noite": 23.607250213623047,
       "tmin_noite_seguinte": 26.207249641418457,
