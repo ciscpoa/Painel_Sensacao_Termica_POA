@@ -1,6 +1,6 @@
 """Lógica do Protocolo de Sensação Térmica (Calor) de Porto Alegre.
 
-Regras operacionais com trava diária e memória multidiária:
+Regras operacionais com trava diária a partir das 09:00 e memória multidiária:
 1. Nível base de cada dia (24h completas, 00h–23h) pela UTCI do consenso multimodelo
    (média ECMWF + GFS), exigindo número mínimo de horas no dia acima dos limiares
    e filtro noturno para Calor Nível 2 e Calor Nível 3.
@@ -16,16 +16,18 @@ Regras operacionais com trava diária e memória multidiária:
     por no máximo 3 horas no dia, pico < 36,5 °C) com recuperação noturna profunda
     (mínima < 18,5 °C) é rebaixado para Calor Nível 2.
 2. Acúmulo cumulativo:
-   - 3 dias seguidos em Calor Nível 3+, se o 4º dia também for Calor Nível 3 → Calor Nível 4;
    - 3 dias seguidos em Calor Nível 4+, se o 4º dia também for Calor Nível 4 → Calor Nível 5.
-   Se o dia seguinte tiver nível mais baixo, o acúmulo é interrompido e não se aplica.
-   (Dias seguidos em Calor Nível 2 permanecem em Calor Nível 2.)
+   (Dias seguidos em Calor Nível 2 ou Calor Nível 3 permanecem no próprio nível.)
 3. Estabilidade operacional:
-   - Hoje (D+0): horas passadas (hora < hora_atual) são congeladas e reinjetadas caso
-     ausentes no feed novo; o nível emitido para Hoje nunca é rebaixado no decorrer do dia,
-     e só pode subir se ainda houver horas críticas no presente/futuro (hora >= hora_atual).
-   - Próximos dias (D+1..D+4): sem trava entre rodadas; refletem o nível da previsão vigente
-     (opcionalmente com suavização time-lagged ensemble nas séries horárias).
+   - Antes das 09:00 (pré-referência): a previsão diurna de Hoje ainda pode subir ou
+     descer conforme a convergência das rodadas matinais dos modelos;
+   - A partir da run das 09:00 (`hora_inicio_trava=9`): o nível emitido para Hoje (D+0)
+     é travado — nunca é rebaixado ao longo do dia e só pode subir se ainda houver
+     horas críticas no presente/futuro (`hora >= hora_atual`);
+   - Horas passadas (`hora < hora_atual`) de Hoje são congeladas e reinjetadas caso
+     ausentes no feed novo;
+   - Próximos dias (D+1..D+4): sem trava entre rodadas; refletem o nível da previsão
+     vigente (opcionalmente com suavização time-lagged ensemble nas séries horárias).
 Por fim, o horário crítico é recalculado para o nível final do dia.
 """
 from __future__ import annotations
@@ -40,6 +42,7 @@ import numpy as np
 import pandas as pd
 
 TZ_POA = ZoneInfo("America/Sao_Paulo")
+HORA_INICIO_TRAVA_PADRAO = 9  # Run das 09:00 como referência operacional do dia
 
 NIVEIS = {
     1: {
@@ -95,10 +98,7 @@ NIVEIS = {
             "Procure lugares frescos ou abrigos climatizados.",
             "Não deixe crianças, idosos ou animais em carros fechados.",
         ],
-        "quando": (
-            "Sensação térmica de 38 °C ou mais por 3 horas ou mais no dia, ou após "
-            "3 dias seguidos em Calor Nível 3 mantendo condição de Calor Nível 3 no 4º dia."
-        ),
+        "quando": "Sensação térmica de 38 °C ou mais por 3 horas ou mais no dia.",
     },
     5: {
         "nome": "Calor Nível 5",
@@ -385,7 +385,7 @@ def aplicar_regras_multidiarias(
     diagnosticos: list[dict],
     historico_anterior: list[dict] | None = None,
 ) -> list[dict]:
-    """Persistência de N2 prolongado e acúmulo cumulativo (N3→N4 e N4→N5)."""
+    """Persistência de N2 prolongado e acúmulo cumulativo (apenas N4→N5)."""
     hist = [dict(h) for h in (historico_anterior or [])]
     n_hist = len(hist)
     serie = hist + diagnosticos
@@ -413,15 +413,14 @@ def aplicar_regras_multidiarias(
                 ),
             )
 
-    # Passo 2: acúmulo cumulativo (N3→N4 e N4→N5; sem promoção em desaceleração)
+    # Passo 2: acúmulo cumulativo (somente N4→N5; dias em N2 e N3 permanecem no próprio nível)
     pre_acumulo = [int(d.get("nivel_pre_acumulo", d["nivel"])) for d in serie]
     for i, d in enumerate(serie):
         d["nivel_pre_acumulo"] = pre_acumulo[i]
 
-    c3 = c4 = 0
+    c4 = 0
     for i in range(n):
         niv = pre_acumulo[i]
-        c3 = c3 + 1 if niv >= 3 else 0
         c4 = c4 + 1 if niv >= 4 else 0
 
         if i < n_hist:
@@ -429,13 +428,7 @@ def aplicar_regras_multidiarias(
         if i > 0 and niv < pre_acumulo[i - 1]:
             continue
 
-        if niv == 3 and c3 > 3:
-            serie[i].update(
-                nivel=4,
-                gatilho=f"Acúmulo: 3d anteriores + 4º dia em Calor Nível 3 ({c3}d seguidos)",
-                motivo=f"Calor acumulado: {c3} dias seguidos em Calor Nível 3.",
-            )
-        elif niv == 4 and c4 > 3:
+        if niv == 4 and c4 > 3:
             serie[i].update(
                 nivel=5,
                 gatilho=f"Acúmulo: 3d anteriores + 4º dia em Calor Nível 4 ({c4}d seguidos)",
@@ -674,24 +667,58 @@ def aplicar_trava_diaria(
     permitir_upgrade_intradiario: bool = True,
     hora_atual: int | None = None,
     min_horas_futuras_upgrade: int = 2,
+    hora_inicio_trava: int = HORA_INICIO_TRAVA_PADRAO,
 ) -> dict:
     """
     Trava diária anti-retroatividade para Hoje (D+0):
-    - O nível já emitido para Hoje nunca é rebaixado no decorrer do dia.
-    - Se `nivel_novo > nivel_travado` e `hora_atual` for informado, só permite
-      subir se ainda restarem `min_horas_futuras_upgrade` horas críticas
-      (hora >= hora_atual), evitando elevar o nível à noite por calor já passado.
+    - Antes de `hora_inicio_trava` (padrão: 09:00), a trava ainda não é aplicada,
+      permitindo acompanhar a convergência das rodadas da madrugada/manhã.
+    - Na primeira rodada com `hora_atual >= hora_inicio_trava`, o nível emitido é
+      definido como referência oficial e travado (`trava_ativa=True`).
+    - A partir daí, o nível já emitido para Hoje nunca é rebaixado no decorrer do dia,
+      e só pode subir se ainda restarem `min_horas_futuras_upgrade` horas críticas
+      (`hora >= hora_atual`).
+    - Em chamadas sem `hora_atual` (None), a trava atua imediatamente por compatibilidade.
     """
-    if not estado_dia_hoje or estado_dia_hoje.get("data") != hoje_iso:
-        out = dict(diagnostico_hoje)
-        out["data"] = hoje_iso
+    out = dict(diagnostico_hoje)
+    out["data"] = hoje_iso
+
+    # Pré-referência: antes das 09:00, o nível pode variar livremente com as novas rodadas.
+    if hora_atual is not None and hora_atual < hora_inicio_trava:
         out["travado_de"] = None
+        out["trava_ativa"] = False
+        out["hora_referencia_trava"] = None
+        out["gatilho"] = (
+            f"{str(out.get('gatilho', '')).split(' [pré-referência')[0].strip()} "
+            f"[pré-referência <{hora_inicio_trava:02d}h; trava inicia na run das {hora_inicio_trava:02d}:00]"
+        )
+        return out
+
+    # Primeira rodada válida >= 09:00 (ou dia sem trava previamente ativada): fixa referência.
+    trava_previa_ativa = bool(
+        estado_dia_hoje
+        and estado_dia_hoje.get("data") == hoje_iso
+        and estado_dia_hoje.get("trava_ativa", True)
+    )
+    if not trava_previa_ativa:
+        out["travado_de"] = None
+        out["trava_ativa"] = True
+        out["hora_referencia_trava"] = hora_atual if hora_atual is not None else hora_inicio_trava
         return out
 
     nivel_travado = int(estado_dia_hoje["nivel"])
     nivel_novo = int(diagnostico_hoje["nivel"])
-    out = dict(diagnostico_hoje)
-    out["data"] = hoje_iso
+    hora_ref = estado_dia_hoje.get("hora_referencia_trava", hora_inicio_trava)
+
+    # Remove sufixos anteriores para impedir duplicação ao longo das rodadas do dia.
+    gatilho_base = (
+        str(estado_dia_hoje.get("gatilho", ""))
+        .split(" [trava diária")[0]
+        .split(" [escalonado")[0]
+        .split(" [pré-referência")[0]
+        .strip()
+    )
+    motivo_atual = str(diagnostico_hoje.get("motivo", ""))
 
     bloquear_por_passado = False
     horas_fut = None
@@ -699,6 +726,9 @@ def aplicar_trava_diaria(
         horas_fut = _horas_restantes_no_nivel(diagnostico_hoje, nivel_novo, hora_atual)
         if horas_fut < min_horas_futuras_upgrade:
             bloquear_por_passado = True
+
+    out["trava_ativa"] = True
+    out["hora_referencia_trava"] = hora_ref
 
     if (
         nivel_novo < nivel_travado
@@ -713,16 +743,20 @@ def aplicar_trava_diaria(
             else f"cálculo atual daria Calor Nível {nivel_novo}"
         )
         out["gatilho"] = (
-            f"{estado_dia_hoje.get('gatilho', '')} "
+            f"{gatilho_base} "
             f"[trava diária manteve Calor Nível {nivel_travado}; {razao}]"
         )
-        out["motivo"] = estado_dia_hoje.get("motivo", out["motivo"])
+        out["motivo"] = (
+            f"{motivo_atual} "
+            f"(Calor Nível {nivel_travado} mantido pela trava diária após rodada anterior mais quente.)"
+        )
         _recalcular_janela(out)
     else:
         out["travado_de"] = None
         if nivel_novo > nivel_travado:
+            gatilho_novo_base = str(out.get("gatilho", "")).split(" [escalonado")[0].strip()
             out["gatilho"] = (
-                f"{out['gatilho']} "
+                f"{gatilho_novo_base} "
                 f"[escalonado de Calor Nível {nivel_travado} → Calor Nível {nivel_novo}]"
             )
 
@@ -765,14 +799,16 @@ def executar_protocolo_completo(
     min_horas_futuras_upgrade: int = 2,
     suavizar_rodadas: bool = False,
     confirmacoes_rebaixamento_futuros: int = 1,
+    hora_inicio_trava: int = HORA_INICIO_TRAVA_PADRAO,
 ) -> list[dict]:
     """
     Pipeline completo recomendado para o painel:
     1. Opcionalmente aplica suavização em time-lagged ensemble (`suavizar_rodadas=True`).
-    2. Congela e reinjeta horas passadas (hora < hora_atual) de Hoje com o cache salvo.
+    2. Congela e reinjeta horas passadas (`hora < hora_atual`) de Hoje com o cache salvo.
     3. Calcula a mínima da noite subsequente (21h D → 06h D+1) para recuperação noturna.
-    4. Aplica `aplicar_regras_multidiarias` com o histórico recente.
-    5. Aplica `aplicar_trava_diaria` exclusivamente a Hoje (D+0).
+    4. Aplica `aplicar_regras_multidiarias` com o histórico recente (acúmulo apenas N4→N5).
+    5. Aplica `aplicar_trava_diaria` exclusivamente a Hoje (D+0), iniciando na run de
+       `hora_inicio_trava` (padrão: 09:00).
        (Os dias futuros D+1..D+4 não recebem trava entre rodadas;
         `confirmacoes_rebaixamento_futuros` é mantido apenas por compatibilidade.)
     """
@@ -850,12 +886,13 @@ def executar_protocolo_completo(
             permitir_upgrade_intradiario=permitir_upgrade_intradiario,
             hora_atual=hora_atual,
             min_horas_futuras_upgrade=min_horas_futuras_upgrade,
+            hora_inicio_trava=hora_inicio_trava,
         )
 
     for d in historico_anterior + [futuros_e_hoje[0]]:
         data_d = d["data"]
         if data_d <= hoje_iso:
-            registro = {
+            registro: dict[str, Any] = {
                 "data": data_d,
                 "nivel": int(d["nivel"]),
                 "nivel_pre_acumulo": int(d.get("nivel_pre_acumulo", d["nivel"])),
@@ -869,6 +906,9 @@ def executar_protocolo_completo(
                 "pico_utci": float(d["pico_utci"]),
             }
             if data_d == hoje_iso:
+                registro["trava_ativa"] = bool(d.get("trava_ativa", True))
+                if d.get("hora_referencia_trava") is not None:
+                    registro["hora_referencia_trava"] = int(d["hora_referencia_trava"])
                 serie_h = _extrair_serie_horaria(d)
                 if serie_h:
                     registro["serie_horaria"] = serie_h
