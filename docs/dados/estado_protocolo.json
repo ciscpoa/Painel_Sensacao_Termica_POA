@@ -95,7 +95,7 @@
       "data": "2026-12-25",
       "nivel": 3,
       "nivel_pre_acumulo": 3,
-      "gatilho": "UTCI ≥34°C por 6h (≥3h) [pré-referência <09h; trava inicia na run das 09:00]",
+      "gatilho": "UTCI ≥34°C por 6h (≥3h)",
       "motivo": "Sensação térmica de 34 °C ou mais por 6 horas.",
       "tmin_noite": 23.607250213623047,
       "tmin_noite_seguinte": 25.90725040435791,
@@ -103,7 +103,8 @@
       "madrugada_valida": true,
       "tipo_n2": null,
       "pico_utci": 37.419158863214534,
-      "trava_ativa": false,
+      "trava_ativa": true,
+      "hora_referencia_trava": 9,
       "serie_horaria": {
         "0": {
           "UTCI_MME": 26.52,
