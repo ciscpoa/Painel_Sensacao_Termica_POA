@@ -94,6 +94,8 @@ def test_nomenclatura_padronizada_e_faixa_46():
         texto = f"{info['nome']} {info['acao']} {info['quando']}".lower()
         assert not any(p in texto for p in proibidos)
 
+    # Nível 4 não cita mais acúmulo de dias em Nível 3
+    assert "3 dias seguidos" not in protocolo.NIVEIS[4]["quando"].lower()
     assert protocolo.faixa_bioclimatica(46.0) == ("#6b21a8", "#ffffff")
     assert protocolo.faixa_bioclimatica(45.9) == ("#dc2626", "#ffffff")
 
@@ -143,13 +145,21 @@ def test_horario_critico_do_nivel_final():
     assert r[0]["nivel"] == 1 and r[0]["janela_ini"] is None
     assert r[1]["nivel"] == 3 and (r[1]["janela_ini"], r[1]["janela_fim"]) == (12, 16)
 
-    # Em acúmulo (N3 -> N4 no 4º dia), a janela crítica acompanha as horas mais críticas
-    serie_4d = [
+    # Sem acúmulo N3 -> N4: 4 dias em N3 permanecem em N3 com janela 12h–15h
+    serie_n3 = [
         protocolo.avaliar_dia(dia(37.0, 3, tmin_noite=22.0, data=f"2026-12-0{d}"))
         for d in (1, 2, 3, 4)
     ]
-    r_acum = protocolo.aplicar_regras_multidiarias(serie_4d)
-    assert r_acum[3]["nivel"] == 4 and (r_acum[3]["janela_ini"], r_acum[3]["janela_fim"]) == (12, 15)
+    r_n3 = protocolo.aplicar_regras_multidiarias(serie_n3)
+    assert r_n3[3]["nivel"] == 3 and (r_n3[3]["janela_ini"], r_n3[3]["janela_fim"]) == (12, 15)
+
+    # Em acúmulo N4 -> N5 no 4º dia, a janela crítica acompanha as horas mais críticas
+    serie_n4 = [
+        protocolo.avaliar_dia(dia(39.0, 3, tmin_noite=22.0, data=f"2026-12-0{d}"))
+        for d in (1, 2, 3, 4)
+    ]
+    r_n5 = protocolo.aplicar_regras_multidiarias(serie_n4)
+    assert r_n5[3]["nivel"] == 5 and (r_n5[3]["janela_ini"], r_n5[3]["janela_fim"]) == (12, 15)
 
 
 def test_fator_area_projetada_jendritzky():
@@ -165,10 +175,9 @@ def test_sem_rampa_antecipatoria():
 
 
 def test_acumulo_sem_rescaldo():
-    # Dias em Calor Nível 2 não sobem mais para Calor Nível 3 por acúmulo
+    # Dias em Calor Nível 2 e Calor Nível 3 permanecem no próprio nível (sem acúmulo N2->N3 nem N3->N4)
     assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([2, 2, 2, 2, 2]))] == [2, 2, 2, 2, 2]
-    # 3 dias em N3 + 4º dia em N3 -> N4
-    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([3, 3, 3, 3]))] == [3, 3, 3, 4]
+    assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([3, 3, 3, 3]))] == [3, 3, 3, 3]
     # 3 dias em N4 + 4º dia em N4 -> N5
     assert [d["nivel"] for d in protocolo.aplicar_regras_multidiarias(_diags([4, 4, 4, 4]))] == [4, 4, 4, 5]
 
@@ -206,26 +215,35 @@ def test_nivel2_carga_forte_e_noite_seguinte():
 def test_trava_diaria_e_memoria_multidiaria(tmp_path):
     estado_path = tmp_path / "estado_protocolo.json"
     datas = ("2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05")
-    df_4d = pd.concat([dia(37.0, 3, tmin_noite=22.0, data=d) for d in datas], ignore_index=True)
+    df_4d = pd.concat(
+        [dia(37.0, 3, tmin_noite=22.0, data=d) for d in datas[:-1]]
+        + [dia(39.0, 3, tmin_noite=22.0, data="2026-12-05")],
+        ignore_index=True,
+    )
 
-    # 1) Manhã de 2026-12-05: 3 dias anteriores em N3 + Hoje em N3 -> sobe para N4
+    # 1) Manhã de 2026-12-05: Nível 4 direto (3h >= 38 °C)
     res_manha = protocolo.executar_protocolo_completo(
         df_4d, "2026-12-05", caminho_estado=estado_path
     )
     assert res_manha[0]["nivel"] == 4
 
-    # 2) Tarde de 2026-12-05: mesmo com redução da previsão e série truncada
-    #    (que sem rescaldo cairia para N1), a trava mantém N4
+    # 2) Tarde de 2026-12-05: duas rodadas seguidas com redução da previsão (cairia para N1).
+    #    A trava mantém N4, não duplica o sufixo em `gatilho` e mantém `motivo` transparente.
     df_tarde_fria = pd.concat(
         [dia(37.0, 3, tmin_noite=22.0, data=d) for d in datas[:-1]]
         + [dia(24.0, 0, tmin_noite=18.0, data="2026-12-05").iloc[12:]],
         ignore_index=True,
     )
-    res_tarde = protocolo.executar_protocolo_completo(
+    res_tarde_1 = protocolo.executar_protocolo_completo(
         df_tarde_fria, "2026-12-05", caminho_estado=estado_path
     )
-    assert res_tarde[0]["nivel"] == 4
-    assert res_tarde[0]["travado_de"] == 1
+    res_tarde_2 = protocolo.executar_protocolo_completo(
+        df_tarde_fria, "2026-12-05", caminho_estado=estado_path
+    )
+    assert res_tarde_1[0]["nivel"] == 4 and res_tarde_1[0]["travado_de"] == 1
+    assert res_tarde_2[0]["nivel"] == 4 and res_tarde_2[0]["travado_de"] == 1
+    assert res_tarde_2[0]["gatilho"].count("[trava diária") == 1
+    assert "mantido pela trava diária" in res_tarde_2[0]["motivo"]
 
     # 3) Tarde com agravamento extremo (>=46 °C por 2h): trava permite subir para N5
     df_tarde_extrema = pd.concat(
@@ -237,6 +255,49 @@ def test_trava_diaria_e_memoria_multidiaria(tmp_path):
         df_tarde_extrema, "2026-12-05", caminho_estado=estado_path
     )
     assert res_extrema[0]["nivel"] == 5
+
+
+def test_trava_inicia_na_run_das_09h(tmp_path):
+    estado_path = tmp_path / "estado_protocolo.json"
+    data = "2026-12-25"
+
+    # 03h (pré-referência): previsão dá Nível 4, mas a trava ainda NÃO ativa
+    r_03h = protocolo.executar_protocolo_completo(
+        dia(39.0, 3, tmin_noite=22.0, data=data), data, caminho_estado=estado_path, hora_atual=3
+    )
+    assert r_03h[0]["nivel"] == 4
+    assert r_03h[0]["trava_ativa"] is False
+    assert "pré-referência" in r_03h[0]["gatilho"]
+
+    # 06h (pré-referência): previsão recua para Nível 3 -> desce livremente sem trava
+    r_06h = protocolo.executar_protocolo_completo(
+        dia(35.0, 3, tmin_noite=22.0, data=data), data, caminho_estado=estado_path, hora_atual=6
+    )
+    assert r_06h[0]["nivel"] == 3
+    assert r_06h[0]["trava_ativa"] is False
+    assert r_06h[0]["travado_de"] is None
+
+    # 09h (run de referência): fixa e trava o nível atual (Nível 2)
+    r_09h = protocolo.executar_protocolo_completo(
+        dia(33.0, 4, tmin_noite=22.0, data=data), data, caminho_estado=estado_path, hora_atual=9
+    )
+    assert r_09h[0]["nivel"] == 2
+    assert r_09h[0]["trava_ativa"] is True
+    assert r_09h[0]["hora_referencia_trava"] == 9
+    assert r_09h[0]["travado_de"] is None
+
+    # 12h e 15h (pós-referência): mesmo com queda para N1, a trava mantém N2 sem duplicar texto
+    df_frio = dia(24.0, 0, tmin_noite=18.0, data=data)
+    r_12h = protocolo.executar_protocolo_completo(
+        df_frio, data, caminho_estado=estado_path, hora_atual=12
+    )
+    r_15h = protocolo.executar_protocolo_completo(
+        df_frio, data, caminho_estado=estado_path, hora_atual=15
+    )
+    assert r_12h[0]["nivel"] == 2 and r_12h[0]["travado_de"] == 1
+    assert r_15h[0]["nivel"] == 2 and r_15h[0]["travado_de"] == 1
+    assert r_15h[0]["gatilho"].count("[trava diária") == 1
+    assert "mantido pela trava diária" in r_15h[0]["motivo"]
 
 
 def test_futuros_sem_trava_refletem_previsao_atual(tmp_path):
@@ -321,6 +382,7 @@ def test_trava_permite_upgrade_quando_calor_ainda_e_futuro():
     )
     assert bloqueado["nivel"] == 2
     assert bloqueado["travado_de"] == 3
+    assert "mantido pela trava diária" in bloqueado["motivo"]
 
     # Às 10h (4h futuras >= 10h), o calor ainda vai acontecer e a trava permite subir para Nível 3
     escalonado = protocolo.aplicar_trava_diaria(
