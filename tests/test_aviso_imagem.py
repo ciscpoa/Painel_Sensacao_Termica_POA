@@ -76,6 +76,9 @@ def test_tabela_usa_dias_da_semana_em_vez_de_hoje_e_amanha():
     assert '<div class="day-label">Hoje</div>' not in pagina
     assert '<div class="day-label">Amanhã</div>' not in pagina
     assert 'class="day-date"' not in pagina
+    assert "grid-template-columns:230px 140px 150px" in pagina
+    assert "gap:7px;flex-wrap:nowrap" in pagina
+    assert ".day-label-date{font-family:PublicSans,Arial,sans-serif;font-size:22px" in pagina
     assert '<div class="guidance-days">Quarta</div>' in pagina
     assert '<div class="guidance-days">Quinta</div>' in pagina
     assert '<div class="guidance-days">Sexta</div>' in pagina
