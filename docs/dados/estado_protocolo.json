@@ -95,7 +95,7 @@
       "data": "2026-12-28",
       "nivel": 1,
       "nivel_pre_acumulo": 1,
-      "gatilho": "Calor Nível 1 (Carga insuficiente para Calor Nível 2) [pré-referência <09h; trava inicia na run das 09:00]",
+      "gatilho": "Calor Nível 1 (Carga insuficiente para Calor Nível 2)",
       "motivo": "Sem calor intenso prolongado previsto.",
       "tmin_noite": 20.432250022888184,
       "tmin_noite_seguinte": 21.582250595092773,
@@ -103,7 +103,8 @@
       "madrugada_valida": true,
       "tipo_n2": null,
       "pico_utci": 34.194328032942536,
-      "trava_ativa": false,
+      "trava_ativa": true,
+      "hora_referencia_trava": 9,
       "serie_horaria": {
         "0": {
           "UTCI_MME": 16.96,
