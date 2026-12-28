@@ -96,10 +96,10 @@
       "nivel": 2,
       "nivel_pre_acumulo": 2,
       "gatilho": "Calor Nível 2: estresse forte (4h ≥32°C) sem recuperação noturna plena (20.5°C ≥20°)",
-      "motivo": "Sensação térmica de 32 °C ou mais por 4 horas e noite seguinte sem resfriamento suficiente (21 °C).",
+      "motivo": "Sensação térmica de 32 °C ou mais por 4 horas e noite seguinte sem resfriamento suficiente (20 °C).",
       "tmin_noite": 22.182250022888184,
-      "tmin_noite_seguinte": 20.507250785827637,
-      "tmin_recuperacao": 20.507250785827637,
+      "tmin_noite_seguinte": 20.482251167297363,
+      "tmin_recuperacao": 20.482251167297363,
       "madrugada_valida": true,
       "tipo_n2": "carga_forte",
       "pico_utci": 33.12,
@@ -212,19 +212,19 @@
           "WBGT_MME": 19.68
         },
         "21": {
-          "UTCI_MME": 17.19,
-          "T2M_MME": 21.81,
-          "WBGT_MME": 19.16
+          "UTCI_MME": 16.91,
+          "T2M_MME": 21.76,
+          "WBGT_MME": 19.0
         },
         "22": {
-          "UTCI_MME": 16.63,
-          "T2M_MME": 21.38,
-          "WBGT_MME": 18.87
+          "UTCI_MME": 16.58,
+          "T2M_MME": 21.36,
+          "WBGT_MME": 18.8
         },
         "23": {
-          "UTCI_MME": 16.5,
-          "T2M_MME": 21.06,
-          "WBGT_MME": 18.79
+          "UTCI_MME": 16.58,
+          "T2M_MME": 21.03,
+          "WBGT_MME": 18.68
         }
       },
       "modelo": "ensemble"
