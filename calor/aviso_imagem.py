@@ -229,13 +229,13 @@ main{padding:34px 44px 44px}
 .forecast{padding:28px 30px 10px}
 .section-kicker{display:flex;align-items:center;gap:12px;margin-bottom:24px;color:#52666E;font-size:21px;font-weight:800;letter-spacing:2px}
 .section-kicker:before{content:"";width:34px;height:6px;border-radius:4px;background:#ED7D31}
-.forecast-head,.day-row{display:grid;grid-template-columns:220px 140px 150px minmax(0,1fr);column-gap:12px}
+.forecast-head,.day-row{display:grid;grid-template-columns:230px 140px 150px minmax(0,1fr);column-gap:12px}
 .forecast-head{align-items:end;padding:0 0 14px;border-bottom:3px solid #153E4C;color:#52666E;font-size:18px;font-weight:800;line-height:1.12;letter-spacing:.8px;text-transform:uppercase}
 .forecast-head span:nth-child(2),.forecast-head span:nth-child(3){text-align:center}
 .day-row{align-items:start;padding:27px 0 28px;border-bottom:1px solid #DFE6E5}
 .day-row:last-child{border-bottom:0}
-.day-label{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;font-family:IBMPlex,PublicSans,sans-serif;font-size:36px;font-weight:750;line-height:1.06;letter-spacing:-.8px;color:#102F3B}
-.day-label-date{font-family:PublicSans,Arial,sans-serif;font-size:24px;font-weight:600;letter-spacing:-.3px;color:#62767E;white-space:nowrap}
+.day-label{display:flex;align-items:baseline;gap:7px;flex-wrap:nowrap;font-family:IBMPlex,PublicSans,sans-serif;font-size:36px;font-weight:750;line-height:1.06;letter-spacing:-.8px;color:#102F3B}
+.day-label-date{font-family:PublicSans,Arial,sans-serif;font-size:22px;font-weight:600;letter-spacing:-.3px;color:#62767E;white-space:nowrap}
 .level-pill{display:inline-block;margin-top:14px;padding:7px 12px 6px;border:1px solid;border-radius:999px;font-size:19px;font-weight:850;line-height:1;letter-spacing:1px}
 .uv-index{margin-top:11px;font-size:19px;font-weight:650;line-height:1.2;color:#52666E}
 .temp{text-align:center;padding-top:4px}
