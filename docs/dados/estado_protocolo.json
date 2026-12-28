@@ -98,11 +98,11 @@
       "gatilho": "Calor Nível 1 (Carga insuficiente para Calor Nível 2) [pré-referência <09h; trava inicia na run das 09:00]",
       "motivo": "Sem calor intenso prolongado previsto.",
       "tmin_noite": 20.432250022888184,
-      "tmin_noite_seguinte": 21.582250595092773,
-      "tmin_recuperacao": 21.582250595092773,
+      "tmin_noite_seguinte": 21.507250785827637,
+      "tmin_recuperacao": 21.507250785827637,
       "madrugada_valida": true,
       "tipo_n2": null,
-      "pico_utci": 34.18007579419028,
+      "pico_utci": 34.41180905496148,
       "trava_ativa": false,
       "serie_horaria": {
         "0": {
@@ -136,94 +136,94 @@
           "WBGT_MME": 18.74
         },
         "6": {
-          "UTCI_MME": 19.88,
-          "T2M_MME": 20.91,
-          "WBGT_MME": 19.42
+          "UTCI_MME": 20.16,
+          "T2M_MME": 20.98,
+          "WBGT_MME": 19.37
         },
         "7": {
-          "UTCI_MME": 23.51,
-          "T2M_MME": 21.81,
-          "WBGT_MME": 20.57
+          "UTCI_MME": 23.71,
+          "T2M_MME": 21.83,
+          "WBGT_MME": 20.48
         },
         "8": {
-          "UTCI_MME": 25.84,
-          "T2M_MME": 23.23,
-          "WBGT_MME": 21.72
+          "UTCI_MME": 25.87,
+          "T2M_MME": 23.21,
+          "WBGT_MME": 21.58
         },
         "9": {
-          "UTCI_MME": 28.08,
-          "T2M_MME": 24.28,
-          "WBGT_MME": 22.68
+          "UTCI_MME": 28.35,
+          "T2M_MME": 24.21,
+          "WBGT_MME": 22.59
         },
         "10": {
-          "UTCI_MME": 31.2,
-          "T2M_MME": 26.06,
-          "WBGT_MME": 24.04
+          "UTCI_MME": 31.61,
+          "T2M_MME": 26.03,
+          "WBGT_MME": 24.03
         },
         "11": {
-          "UTCI_MME": 33.24,
-          "T2M_MME": 27.63,
-          "WBGT_MME": 25.07
+          "UTCI_MME": 33.5,
+          "T2M_MME": 27.68,
+          "WBGT_MME": 25.16
         },
         "12": {
-          "UTCI_MME": 34.18,
-          "T2M_MME": 28.61,
-          "WBGT_MME": 25.76
+          "UTCI_MME": 34.41,
+          "T2M_MME": 28.78,
+          "WBGT_MME": 25.89
         },
         "13": {
-          "UTCI_MME": 33.24,
-          "T2M_MME": 28.33,
-          "WBGT_MME": 25.72
+          "UTCI_MME": 33.59,
+          "T2M_MME": 28.73,
+          "WBGT_MME": 25.79
         },
         "14": {
-          "UTCI_MME": 29.69,
-          "T2M_MME": 27.01,
-          "WBGT_MME": 24.72
+          "UTCI_MME": 30.18,
+          "T2M_MME": 27.68,
+          "WBGT_MME": 24.77
         },
         "15": {
-          "UTCI_MME": 26.22,
-          "T2M_MME": 25.58,
-          "WBGT_MME": 23.84
+          "UTCI_MME": 26.7,
+          "T2M_MME": 26.38,
+          "WBGT_MME": 23.85
         },
         "16": {
-          "UTCI_MME": 23.48,
-          "T2M_MME": 24.31,
-          "WBGT_MME": 23.0
+          "UTCI_MME": 23.57,
+          "T2M_MME": 24.91,
+          "WBGT_MME": 22.96
         },
         "17": {
-          "UTCI_MME": 20.74,
-          "T2M_MME": 22.58,
-          "WBGT_MME": 22.14
+          "UTCI_MME": 20.38,
+          "T2M_MME": 22.83,
+          "WBGT_MME": 22.09
         },
         "18": {
-          "UTCI_MME": 20.37,
+          "UTCI_MME": 19.76,
           "T2M_MME": 22.03,
-          "WBGT_MME": 21.7
+          "WBGT_MME": 21.69
         },
         "19": {
-          "UTCI_MME": 19.11,
-          "T2M_MME": 21.83,
-          "WBGT_MME": 21.49
+          "UTCI_MME": 18.65,
+          "T2M_MME": 21.81,
+          "WBGT_MME": 21.51
         },
         "20": {
-          "UTCI_MME": 18.57,
-          "T2M_MME": 21.63,
-          "WBGT_MME": 21.28
+          "UTCI_MME": 18.5,
+          "T2M_MME": 21.71,
+          "WBGT_MME": 21.35
         },
         "21": {
-          "UTCI_MME": 18.75,
-          "T2M_MME": 21.58,
-          "WBGT_MME": 21.23
+          "UTCI_MME": 18.78,
+          "T2M_MME": 21.68,
+          "WBGT_MME": 21.33
         },
         "22": {
-          "UTCI_MME": 19.45,
-          "T2M_MME": 21.66,
-          "WBGT_MME": 21.3
+          "UTCI_MME": 18.82,
+          "T2M_MME": 21.71,
+          "WBGT_MME": 21.35
         },
         "23": {
-          "UTCI_MME": 21.0,
+          "UTCI_MME": 19.54,
           "T2M_MME": 21.71,
-          "WBGT_MME": 21.3
+          "WBGT_MME": 21.35
         }
       },
       "modelo": "ensemble"
