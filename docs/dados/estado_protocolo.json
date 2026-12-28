@@ -95,7 +95,7 @@
       "data": "2026-12-28",
       "nivel": 1,
       "nivel_pre_acumulo": 2,
-      "gatilho": "Calor Nível 1 (Carga insuficiente para Calor Nível 2) [trava diária manteve Calor Nível 1; calor para Calor Nível 2 já passou (0h restantes ≥ 18h)]",
+      "gatilho": "Calor Nível 1 (Carga insuficiente para Calor Nível 2) [trava diária manteve Calor Nível 1; calor para Calor Nível 2 já passou (0h restantes ≥ 19h)]",
       "motivo": "Calor prolongado: sensação térmica de 28 °C ou mais por 7 horas. (Calor Nível 1 mantido pela trava diária após rodada anterior mais quente.)",
       "tmin_noite": 20.432250022888184,
       "tmin_noite_seguinte": 21.75724983215332,
