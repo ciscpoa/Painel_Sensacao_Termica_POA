@@ -95,14 +95,14 @@
       "data": "2026-12-29",
       "nivel": 2,
       "nivel_pre_acumulo": 2,
-      "gatilho": "Calor Nível 2: noite quente (noite seguinte 23.3°C) + calor (2h ≥32° | 10h ≥28°)",
+      "gatilho": "Calor Nível 2: noite quente (noite seguinte 23.1°C) + calor (2h ≥32° | 10h ≥28°)",
       "motivo": "Calor durante o dia e noite seguinte quente (mínima de 23 °C).",
       "tmin_noite": 21.90725040435791,
-      "tmin_noite_seguinte": 23.257250785827637,
-      "tmin_recuperacao": 23.257250785827637,
+      "tmin_noite_seguinte": 23.082249641418457,
+      "tmin_recuperacao": 23.082249641418457,
       "madrugada_valida": true,
       "tipo_n2": "noite_quente",
-      "pico_utci": 32.42981551756091,
+      "pico_utci": 32.43,
       "trava_ativa": true,
       "hora_referencia_trava": 9,
       "serie_horaria": {
@@ -197,34 +197,34 @@
           "WBGT_MME": 25.71
         },
         "18": {
-          "UTCI_MME": 28.65,
-          "T2M_MME": 26.41,
-          "WBGT_MME": 25.13
+          "UTCI_MME": 28.93,
+          "T2M_MME": 26.43,
+          "WBGT_MME": 25.03
         },
         "19": {
-          "UTCI_MME": 25.96,
-          "T2M_MME": 25.48,
-          "WBGT_MME": 24.35
+          "UTCI_MME": 26.57,
+          "T2M_MME": 25.46,
+          "WBGT_MME": 24.33
         },
         "20": {
-          "UTCI_MME": 24.82,
-          "T2M_MME": 24.56,
-          "WBGT_MME": 23.87
+          "UTCI_MME": 25.57,
+          "T2M_MME": 24.61,
+          "WBGT_MME": 23.96
         },
         "21": {
-          "UTCI_MME": 23.74,
-          "T2M_MME": 23.98,
-          "WBGT_MME": 23.57
+          "UTCI_MME": 24.4,
+          "T2M_MME": 24.06,
+          "WBGT_MME": 23.74
         },
         "22": {
-          "UTCI_MME": 24.37,
-          "T2M_MME": 23.83,
-          "WBGT_MME": 23.52
+          "UTCI_MME": 24.7,
+          "T2M_MME": 23.91,
+          "WBGT_MME": 23.64
         },
         "23": {
-          "UTCI_MME": 25.79,
-          "T2M_MME": 23.61,
-          "WBGT_MME": 23.19
+          "UTCI_MME": 25.59,
+          "T2M_MME": 23.71,
+          "WBGT_MME": 23.34
         }
       },
       "modelo": "ensemble"
