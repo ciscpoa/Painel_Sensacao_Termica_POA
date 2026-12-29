@@ -95,14 +95,14 @@
       "data": "2026-12-29",
       "nivel": 2,
       "nivel_pre_acumulo": 2,
-      "gatilho": "Calor Nível 2: noite quente (noite seguinte 23.1°C) + calor (0h ≥32° | 9h ≥28°)",
+      "gatilho": "Calor Nível 2: noite quente (noite seguinte 23.2°C) + calor (2h ≥32° | 10h ≥28°)",
       "motivo": "Calor durante o dia e noite seguinte quente (mínima de 23 °C).",
       "tmin_noite": 21.90725040435791,
-      "tmin_noite_seguinte": 23.057250022888184,
-      "tmin_recuperacao": 23.057250022888184,
+      "tmin_noite_seguinte": 23.207250595092773,
+      "tmin_recuperacao": 23.207250595092773,
       "madrugada_valida": true,
       "tipo_n2": "noite_quente",
-      "pico_utci": 31.949986405503857,
+      "pico_utci": 33.50502036583967,
       "trava_ativa": true,
       "hora_referencia_trava": 9,
       "serie_horaria": {
@@ -167,64 +167,64 @@
           "WBGT_MME": 25.49
         },
         "12": {
-          "UTCI_MME": 31.26,
-          "T2M_MME": 27.43,
-          "WBGT_MME": 25.85
+          "UTCI_MME": 31.94,
+          "T2M_MME": 28.16,
+          "WBGT_MME": 26.39
         },
         "13": {
-          "UTCI_MME": 27.74,
-          "T2M_MME": 24.83,
-          "WBGT_MME": 24.37
+          "UTCI_MME": 28.96,
+          "T2M_MME": 25.53,
+          "WBGT_MME": 24.93
         },
         "14": {
-          "UTCI_MME": 30.48,
-          "T2M_MME": 24.66,
-          "WBGT_MME": 24.84
+          "UTCI_MME": 32.2,
+          "T2M_MME": 25.46,
+          "WBGT_MME": 25.52
         },
         "15": {
-          "UTCI_MME": 31.6,
-          "T2M_MME": 26.91,
-          "WBGT_MME": 25.8
+          "UTCI_MME": 33.51,
+          "T2M_MME": 27.68,
+          "WBGT_MME": 26.53
         },
         "16": {
-          "UTCI_MME": 28.87,
-          "T2M_MME": 25.83,
-          "WBGT_MME": 24.8
+          "UTCI_MME": 30.55,
+          "T2M_MME": 26.38,
+          "WBGT_MME": 25.39
         },
         "17": {
-          "UTCI_MME": 28.86,
-          "T2M_MME": 25.88,
-          "WBGT_MME": 24.83
+          "UTCI_MME": 29.95,
+          "T2M_MME": 26.16,
+          "WBGT_MME": 25.14
         },
         "18": {
-          "UTCI_MME": 28.5,
-          "T2M_MME": 25.73,
-          "WBGT_MME": 24.8
+          "UTCI_MME": 29.0,
+          "T2M_MME": 25.76,
+          "WBGT_MME": 24.89
         },
         "19": {
-          "UTCI_MME": 26.43,
-          "T2M_MME": 25.16,
-          "WBGT_MME": 24.24
+          "UTCI_MME": 26.47,
+          "T2M_MME": 25.06,
+          "WBGT_MME": 24.15
         },
         "20": {
-          "UTCI_MME": 25.46,
-          "T2M_MME": 24.46,
-          "WBGT_MME": 24.1
+          "UTCI_MME": 25.28,
+          "T2M_MME": 24.31,
+          "WBGT_MME": 23.85
         },
         "21": {
-          "UTCI_MME": 25.28,
-          "T2M_MME": 24.21,
-          "WBGT_MME": 23.94
+          "UTCI_MME": 25.06,
+          "T2M_MME": 24.06,
+          "WBGT_MME": 23.65
         },
         "22": {
-          "UTCI_MME": 25.67,
-          "T2M_MME": 24.01,
-          "WBGT_MME": 23.78
+          "UTCI_MME": 25.5,
+          "T2M_MME": 23.88,
+          "WBGT_MME": 23.56
         },
         "23": {
-          "UTCI_MME": 24.45,
-          "T2M_MME": 23.61,
-          "WBGT_MME": 23.34
+          "UTCI_MME": 24.56,
+          "T2M_MME": 23.56,
+          "WBGT_MME": 23.24
         }
       },
       "modelo": "ensemble"
