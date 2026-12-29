@@ -95,15 +95,16 @@
       "data": "2026-12-29",
       "nivel": 2,
       "nivel_pre_acumulo": 2,
-      "gatilho": "Calor Nível 2: noite quente (noite seguinte 22.9°C) + calor (3h ≥32° | 10h ≥28°) [pré-referência <09h; trava inicia na run das 09:00]",
+      "gatilho": "Calor Nível 2: noite quente (noite seguinte 23.1°C) + calor (0h ≥32° | 9h ≥28°)",
       "motivo": "Calor durante o dia e noite seguinte quente (mínima de 23 °C).",
       "tmin_noite": 21.90725040435791,
-      "tmin_noite_seguinte": 22.882250785827637,
-      "tmin_recuperacao": 22.882250785827637,
+      "tmin_noite_seguinte": 23.057250022888184,
+      "tmin_recuperacao": 23.057250022888184,
       "madrugada_valida": true,
       "tipo_n2": "noite_quente",
-      "pico_utci": 33.216337829516846,
-      "trava_ativa": false,
+      "pico_utci": 31.949986405503857,
+      "trava_ativa": true,
+      "hora_referencia_trava": 9,
       "serie_horaria": {
         "0": {
           "UTCI_MME": 22.96,
@@ -151,79 +152,79 @@
           "WBGT_MME": 23.49
         },
         "9": {
-          "UTCI_MME": 29.0,
-          "T2M_MME": 23.46,
-          "WBGT_MME": 23.94
+          "UTCI_MME": 28.59,
+          "T2M_MME": 23.43,
+          "WBGT_MME": 23.89
         },
         "10": {
-          "UTCI_MME": 32.49,
-          "T2M_MME": 25.16,
-          "WBGT_MME": 25.52
+          "UTCI_MME": 31.08,
+          "T2M_MME": 24.28,
+          "WBGT_MME": 24.91
         },
         "11": {
-          "UTCI_MME": 33.22,
-          "T2M_MME": 26.73,
-          "WBGT_MME": 26.09
+          "UTCI_MME": 31.95,
+          "T2M_MME": 25.43,
+          "WBGT_MME": 25.49
         },
         "12": {
-          "UTCI_MME": 32.37,
-          "T2M_MME": 27.38,
-          "WBGT_MME": 26.2
+          "UTCI_MME": 31.26,
+          "T2M_MME": 27.43,
+          "WBGT_MME": 25.85
         },
         "13": {
-          "UTCI_MME": 29.51,
-          "T2M_MME": 25.76,
-          "WBGT_MME": 25.29
+          "UTCI_MME": 27.74,
+          "T2M_MME": 24.83,
+          "WBGT_MME": 24.37
         },
         "14": {
-          "UTCI_MME": 28.85,
-          "T2M_MME": 25.16,
-          "WBGT_MME": 24.79
+          "UTCI_MME": 30.48,
+          "T2M_MME": 24.66,
+          "WBGT_MME": 24.84
         },
         "15": {
-          "UTCI_MME": 29.66,
-          "T2M_MME": 24.91,
-          "WBGT_MME": 24.76
+          "UTCI_MME": 31.6,
+          "T2M_MME": 26.91,
+          "WBGT_MME": 25.8
         },
         "16": {
-          "UTCI_MME": 30.34,
-          "T2M_MME": 25.51,
-          "WBGT_MME": 25.11
+          "UTCI_MME": 28.87,
+          "T2M_MME": 25.83,
+          "WBGT_MME": 24.8
         },
         "17": {
-          "UTCI_MME": 30.24,
-          "T2M_MME": 26.11,
-          "WBGT_MME": 25.26
+          "UTCI_MME": 28.86,
+          "T2M_MME": 25.88,
+          "WBGT_MME": 24.83
         },
         "18": {
           "UTCI_MME": 28.5,
-          "T2M_MME": 25.93,
-          "WBGT_MME": 24.99
+          "T2M_MME": 25.73,
+          "WBGT_MME": 24.8
         },
         "19": {
-          "UTCI_MME": 25.63,
-          "T2M_MME": 24.76,
-          "WBGT_MME": 24.28
+          "UTCI_MME": 26.43,
+          "T2M_MME": 25.16,
+          "WBGT_MME": 24.24
         },
         "20": {
-          "UTCI_MME": 24.17,
-          "T2M_MME": 24.33,
-          "WBGT_MME": 24.02
+          "UTCI_MME": 25.46,
+          "T2M_MME": 24.46,
+          "WBGT_MME": 24.1
         },
         "21": {
-          "UTCI_MME": 24.36,
-          "T2M_MME": 23.98,
-          "WBGT_MME": 23.76
+          "UTCI_MME": 25.28,
+          "T2M_MME": 24.21,
+          "WBGT_MME": 23.94
         },
         "22": {
-          "UTCI_MME": 23.72,
-          "T2M_MME": 23.88,
-          "WBGT_MME": 23.62
+          "UTCI_MME": 25.67,
+          "T2M_MME": 24.01,
+          "WBGT_MME": 23.78
         },
         "23": {
-          "UTCI_MME": 23.31,
-          "T2M_MME": 23.58,
-          "WBGT_MME": 23.27
+          "UTCI_MME": 24.45,
+          "T2M_MME": 23.61,
+          "WBGT_MME": 23.34
         }
       },
       "modelo": "ensemble"
