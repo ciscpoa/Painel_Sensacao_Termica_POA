@@ -207,24 +207,24 @@
           "WBGT_MME": 24.33
         },
         "20": {
-          "UTCI_MME": 25.57,
+          "UTCI_MME": 25.06,
           "T2M_MME": 24.61,
           "WBGT_MME": 23.96
         },
         "21": {
-          "UTCI_MME": 24.4,
+          "UTCI_MME": 24.6,
           "T2M_MME": 24.06,
           "WBGT_MME": 23.74
         },
         "22": {
-          "UTCI_MME": 24.7,
+          "UTCI_MME": 24.54,
           "T2M_MME": 23.91,
           "WBGT_MME": 23.64
         },
         "23": {
-          "UTCI_MME": 25.59,
+          "UTCI_MME": 24.41,
           "T2M_MME": 23.71,
-          "WBGT_MME": 23.34
+          "WBGT_MME": 23.35
         }
       },
       "modelo": "ensemble"
