@@ -95,11 +95,11 @@
       "data": "2026-12-29",
       "nivel": 2,
       "nivel_pre_acumulo": 2,
-      "gatilho": "Calor Nível 2: noite quente (noite seguinte 23.1°C) + calor (2h ≥32° | 10h ≥28°)",
+      "gatilho": "Calor Nível 2: noite quente (noite seguinte 22.9°C) + calor (2h ≥32° | 10h ≥28°)",
       "motivo": "Calor durante o dia e noite seguinte quente (mínima de 23 °C).",
       "tmin_noite": 21.90725040435791,
-      "tmin_noite_seguinte": 23.082249641418457,
-      "tmin_recuperacao": 23.082249641418457,
+      "tmin_noite_seguinte": 22.90725040435791,
+      "tmin_recuperacao": 22.90725040435791,
       "madrugada_valida": true,
       "tipo_n2": "noite_quente",
       "pico_utci": 32.43,
@@ -212,19 +212,19 @@
           "WBGT_MME": 23.96
         },
         "21": {
-          "UTCI_MME": 24.6,
-          "T2M_MME": 24.06,
-          "WBGT_MME": 23.74
+          "UTCI_MME": 24.45,
+          "T2M_MME": 23.98,
+          "WBGT_MME": 23.62
         },
         "22": {
-          "UTCI_MME": 24.54,
-          "T2M_MME": 23.91,
-          "WBGT_MME": 23.64
+          "UTCI_MME": 24.21,
+          "T2M_MME": 23.71,
+          "WBGT_MME": 23.39
         },
         "23": {
-          "UTCI_MME": 24.41,
-          "T2M_MME": 23.71,
-          "WBGT_MME": 23.35
+          "UTCI_MME": 24.53,
+          "T2M_MME": 23.73,
+          "WBGT_MME": 23.46
         }
       },
       "modelo": "ensemble"
