@@ -98,8 +98,8 @@
       "gatilho": "UTCI ≥34°C por 4h (≥3h)",
       "motivo": "Sensação térmica de 34 °C ou mais por 4 horas.",
       "tmin_noite": 22.807250022888184,
-      "tmin_noite_seguinte": 20.182250022888184,
-      "tmin_recuperacao": 20.182250022888184,
+      "tmin_noite_seguinte": 20.03225040435791,
+      "tmin_recuperacao": 20.03225040435791,
       "madrugada_valida": true,
       "tipo_n2": null,
       "pico_utci": 39.46,
@@ -197,34 +197,34 @@
           "WBGT_MME": 26.15
         },
         "18": {
-          "UTCI_MME": 20.5,
-          "T2M_MME": 23.66,
-          "WBGT_MME": 23.03
+          "UTCI_MME": 21.39,
+          "T2M_MME": 23.68,
+          "WBGT_MME": 23.22
         },
         "19": {
-          "UTCI_MME": 18.66,
-          "T2M_MME": 22.91,
-          "WBGT_MME": 22.11
+          "UTCI_MME": 19.55,
+          "T2M_MME": 23.06,
+          "WBGT_MME": 22.32
         },
         "20": {
-          "UTCI_MME": 18.61,
-          "T2M_MME": 22.48,
-          "WBGT_MME": 21.72
+          "UTCI_MME": 19.74,
+          "T2M_MME": 22.78,
+          "WBGT_MME": 22.02
         },
         "21": {
-          "UTCI_MME": 18.84,
-          "T2M_MME": 22.21,
-          "WBGT_MME": 21.49
+          "UTCI_MME": 20.15,
+          "T2M_MME": 22.58,
+          "WBGT_MME": 21.87
         },
         "22": {
-          "UTCI_MME": 18.61,
-          "T2M_MME": 22.03,
-          "WBGT_MME": 21.27
+          "UTCI_MME": 19.81,
+          "T2M_MME": 22.41,
+          "WBGT_MME": 21.69
         },
         "23": {
-          "UTCI_MME": 18.54,
-          "T2M_MME": 21.68,
-          "WBGT_MME": 20.92
+          "UTCI_MME": 19.45,
+          "T2M_MME": 22.03,
+          "WBGT_MME": 21.41
         }
       },
       "modelo": "ensemble"
