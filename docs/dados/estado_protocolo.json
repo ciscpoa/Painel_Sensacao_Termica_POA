@@ -98,8 +98,8 @@
       "gatilho": "UTCI ≥34°C por 4h (≥3h)",
       "motivo": "Sensação térmica de 34 °C ou mais por 4 horas.",
       "tmin_noite": 22.807250022888184,
-      "tmin_noite_seguinte": 20.03225040435791,
-      "tmin_recuperacao": 20.03225040435791,
+      "tmin_noite_seguinte": 20.207250595092773,
+      "tmin_recuperacao": 20.207250595092773,
       "madrugada_valida": true,
       "tipo_n2": null,
       "pico_utci": 39.46,
@@ -212,19 +212,19 @@
           "WBGT_MME": 22.02
         },
         "21": {
-          "UTCI_MME": 20.15,
-          "T2M_MME": 22.58,
-          "WBGT_MME": 21.87
+          "UTCI_MME": 20.31,
+          "T2M_MME": 23.06,
+          "WBGT_MME": 22.06
         },
         "22": {
-          "UTCI_MME": 19.81,
-          "T2M_MME": 22.41,
-          "WBGT_MME": 21.69
+          "UTCI_MME": 19.13,
+          "T2M_MME": 22.43,
+          "WBGT_MME": 21.58
         },
         "23": {
-          "UTCI_MME": 19.45,
-          "T2M_MME": 22.03,
-          "WBGT_MME": 21.41
+          "UTCI_MME": 18.89,
+          "T2M_MME": 22.33,
+          "WBGT_MME": 21.39
         }
       },
       "modelo": "ensemble"
