@@ -98,8 +98,8 @@
       "gatilho": "Calor Nível 1 (Carga insuficiente para Calor Nível 2)",
       "motivo": "Sem calor intenso prolongado previsto.",
       "tmin_noite": 20.357250213623047,
-      "tmin_noite_seguinte": 19.882250785827637,
-      "tmin_recuperacao": 19.882250785827637,
+      "tmin_noite_seguinte": 19.732250213623047,
+      "tmin_recuperacao": 19.732250213623047,
       "madrugada_valida": true,
       "tipo_n2": null,
       "pico_utci": 23.59,
@@ -207,24 +207,24 @@
           "WBGT_MME": 20.23
         },
         "20": {
-          "UTCI_MME": 15.92,
+          "UTCI_MME": 15.97,
           "T2M_MME": 21.38,
-          "WBGT_MME": 19.72
+          "WBGT_MME": 19.77
         },
         "21": {
-          "UTCI_MME": 15.52,
-          "T2M_MME": 21.13,
-          "WBGT_MME": 19.44
+          "UTCI_MME": 15.38,
+          "T2M_MME": 21.08,
+          "WBGT_MME": 19.48
         },
         "22": {
-          "UTCI_MME": 15.37,
-          "T2M_MME": 20.88,
-          "WBGT_MME": 19.24
+          "UTCI_MME": 15.28,
+          "T2M_MME": 20.83,
+          "WBGT_MME": 19.28
         },
         "23": {
-          "UTCI_MME": 15.74,
-          "T2M_MME": 20.73,
-          "WBGT_MME": 19.14
+          "UTCI_MME": 15.72,
+          "T2M_MME": 20.76,
+          "WBGT_MME": 19.21
         }
       },
       "modelo": "ensemble"
