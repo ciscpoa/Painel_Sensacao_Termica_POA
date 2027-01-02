@@ -95,15 +95,16 @@
       "data": "2027-01-02",
       "nivel": 1,
       "nivel_pre_acumulo": 1,
-      "gatilho": "Calor Nível 1 (Carga insuficiente para Calor Nível 2) [pré-referência <09h; trava inicia na run das 09:00]",
+      "gatilho": "Calor Nível 1 (Carga insuficiente para Calor Nível 2)",
       "motivo": "Sem calor intenso prolongado previsto.",
       "tmin_noite": 19.607250213623047,
-      "tmin_noite_seguinte": 20.857251167297363,
-      "tmin_recuperacao": 20.857251167297363,
+      "tmin_noite_seguinte": 20.957250595092773,
+      "tmin_recuperacao": 20.957250595092773,
       "madrugada_valida": true,
       "tipo_n2": null,
-      "pico_utci": 29.18162256798374,
-      "trava_ativa": false,
+      "pico_utci": 29.336094087517885,
+      "trava_ativa": true,
+      "hora_referencia_trava": 9,
       "serie_horaria": {
         "0": {
           "UTCI_MME": 15.61,
@@ -151,78 +152,78 @@
           "WBGT_MME": 20.22
         },
         "9": {
-          "UTCI_MME": 25.14,
-          "T2M_MME": 21.78,
-          "WBGT_MME": 21.35
+          "UTCI_MME": 25.91,
+          "T2M_MME": 22.38,
+          "WBGT_MME": 21.77
         },
         "10": {
-          "UTCI_MME": 26.93,
-          "T2M_MME": 23.63,
-          "WBGT_MME": 22.54
-        },
-        "11": {
-          "UTCI_MME": 27.39,
-          "T2M_MME": 24.03,
-          "WBGT_MME": 22.72
-        },
-        "12": {
-          "UTCI_MME": 28.33,
-          "T2M_MME": 24.83,
-          "WBGT_MME": 23.29
-        },
-        "13": {
-          "UTCI_MME": 29.18,
-          "T2M_MME": 25.41,
-          "WBGT_MME": 23.71
-        },
-        "14": {
-          "UTCI_MME": 29.1,
-          "T2M_MME": 25.96,
-          "WBGT_MME": 23.99
-        },
-        "15": {
-          "UTCI_MME": 27.2,
-          "T2M_MME": 25.13,
-          "WBGT_MME": 23.35
-        },
-        "16": {
-          "UTCI_MME": 26.36,
-          "T2M_MME": 24.81,
-          "WBGT_MME": 23.01
-        },
-        "17": {
-          "UTCI_MME": 24.24,
-          "T2M_MME": 24.13,
+          "UTCI_MME": 26.17,
+          "T2M_MME": 23.43,
           "WBGT_MME": 22.28
         },
+        "11": {
+          "UTCI_MME": 26.13,
+          "T2M_MME": 23.58,
+          "WBGT_MME": 22.3
+        },
+        "12": {
+          "UTCI_MME": 28.07,
+          "T2M_MME": 24.38,
+          "WBGT_MME": 23.01
+        },
+        "13": {
+          "UTCI_MME": 29.34,
+          "T2M_MME": 25.61,
+          "WBGT_MME": 23.83
+        },
+        "14": {
+          "UTCI_MME": 29.33,
+          "T2M_MME": 25.66,
+          "WBGT_MME": 23.89
+        },
+        "15": {
+          "UTCI_MME": 28.41,
+          "T2M_MME": 25.58,
+          "WBGT_MME": 23.72
+        },
+        "16": {
+          "UTCI_MME": 27.0,
+          "T2M_MME": 25.08,
+          "WBGT_MME": 23.2
+        },
+        "17": {
+          "UTCI_MME": 24.69,
+          "T2M_MME": 24.28,
+          "WBGT_MME": 22.43
+        },
         "18": {
-          "UTCI_MME": 22.12,
+          "UTCI_MME": 22.16,
           "T2M_MME": 23.43,
-          "WBGT_MME": 21.62
+          "WBGT_MME": 21.65
         },
         "19": {
-          "UTCI_MME": 18.87,
-          "T2M_MME": 22.61,
-          "WBGT_MME": 20.73
+          "UTCI_MME": 18.92,
+          "T2M_MME": 22.58,
+          "WBGT_MME": 20.76
         },
         "20": {
-          "UTCI_MME": 17.31,
-          "T2M_MME": 21.96,
+          "UTCI_MME": 17.21,
+          "T2M_MME": 21.91,
           "WBGT_MME": 20.21
         },
         "21": {
-          "UTCI_MME": 16.66,
-          "T2M_MME": 21.36,
-          "WBGT_MME": 19.84
+          "UTCI_MME": 16.71,
+          "T2M_MME": 21.43,
+          "WBGT_MME": 19.86
         },
         "22": {
-          "UTCI_MME": 16.59,
-          "T2M_MME": 21.18,
-          "WBGT_MME": 19.8
+          "UTCI_MME": 16.74,
+          "T2M_MME": 21.21,
+          "WBGT_MME": 19.83
         },
         "23": {
-          "UTCI_MME": 16.78,
-          "T2M_MME": 21.16,
+          "UTCI_MME": 17.13,
+          "T2M_MME": 21.21,
           "WBGT_MME": 19.87
         }
       },
